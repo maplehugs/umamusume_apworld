@@ -87,7 +87,7 @@ class UmamusumeWorld(World):
         extra = sorted(set(tables.TRAINEES) - set(self.starters))
         self.trainees = self.random.sample(extra, min(o.trainee_count.value, len(extra)))
         # Dealt round by round, one of each stat per round in a random order, so any
-        # count is even (30 = 6 Speed, 6 Stamina...); Friend/Group only past 100.
+        # count is even (30 = 6 Speed, 6 Stamina...); Friend/Group only past 115.
         # Each type's own order leans toward the useful cards: it is also the order
         # that type's tickets hand them out in.
         pools = {k: self.weighted_order(v) for k, v in tables.SUPPORT_TYPES.items()}

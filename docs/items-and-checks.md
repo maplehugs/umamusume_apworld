@@ -72,7 +72,7 @@ Masters, which added a scenario item and up to 40 checks: a little more of each 
 | Finish a scenario | 4 | always |
 | Finish a career with a trainee | starting + `trainee_count` | always |
 
-Past 100 cards the stats can't stay even (the game has 20 Wit SSRs, 28 Speed).
+Past 115 cards the stats can't stay even (the game has 23 Wit SSRs, 30 Speed).
 Rather keep a group's checks but nothing important in them? `exclude_locations`,
 see [options](options.md#excluding-checks).
 

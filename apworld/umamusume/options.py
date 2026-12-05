@@ -119,9 +119,9 @@ class TraineeAwakenings(NamedRange):
 
     display_name = "Trainee Awakenings"
     range_start = 0
-    range_end = 108
-    default = 108
-    special_range_names = {"one_per_trainee": 108}
+    range_end = 118
+    default = 118
+    special_range_names = {"one_per_trainee": 118}
 
 
 class FanChecks(DefaultOnToggle):
@@ -156,7 +156,7 @@ class TraineeCount(Range):
 
     display_name = "Trainee Count"
     range_start = 0
-    range_end = 103
+    range_end = 113
     default = 15
 
 
@@ -168,7 +168,7 @@ class SupportCount(Range):
 
     display_name = "Support Card Count"
     range_start = 0
-    range_end = 122
+    range_end = 134
     default = 30
 
 

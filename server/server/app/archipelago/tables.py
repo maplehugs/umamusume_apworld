@@ -11,7 +11,7 @@ GAME = "Umamusume Pretty Derby"
 
 # The apworld release these tables ship with (the server's Archipelago mod and the
 # world are released together: a newer apworld needs the matching server).
-APWORLD_VERSION = "0.18.0"
+APWORLD_VERSION = "0.18.1"
 APWORLD_REPO = "maplehugs/umamusume_apworld"
 
 SCENARIOS = {1: "URA Finale", 2: "Unity Cup", 3: "Grand Live", 4: "Trackblazer", 5: "Grand Masters"}
@@ -51,6 +51,7 @@ TRAINEES = {
     101501: '[O Sole Suo!] T.M. Opera O',
     101502: '[New Year, Same Radiance!] T.M. Opera O',
     101601: '[Maverick] Narita Brian',
+    101602: '[Ravenous Wolf] Narita Brian',
     101701: "[Emperor's Path] Symboli Rudolf",
     101702: '[Archer by Moonlight] Symboli Rudolf',
     101801: '[Empress Road] Air Groove',
@@ -71,11 +72,13 @@ TRAINEES = {
     102601: '[MB-19890425] Mihono Bourbon',
     102602: '[CODE: ICING] Mihono Bourbon',
     102701: '[Down the Line] Mejiro Ryan',
+    102702: '[Marguerite Latte] Mejiro Ryan',
     102801: '[Buono ☆ Alla Moda] Hishi Akebono',
     102901: "[Darl'n Snowflake] Yukino Bijin",
     103001: '[Rosy Dreams] Rice Shower',
     103002: '[Vampire Makeover!] Rice Shower',
     103101: '[Always Electrifying] Ines Fujin',
+    103102: '[Melt Your Heart] Ines Fujin',
     103201: '[tach-nology] Agnes Tachyon',
     103301: '[Starry Nocturne] Admire Vega',
     103401: '[Edomurasaki] Inari One',
@@ -92,6 +95,7 @@ TRAINEES = {
     104002: '[Autumn Cosmos] Gold City',
     104101: '[Blossom in Learning] Sakura Bakushin O',
     104201: '[Rocket☆Star] Seeking the Pearl',
+    104301: '[Wicked Punk] Shinko Windy',
     104401: '[Platanus Witch] Sweep Tosho',
     104501: '[Murmuring Stream] Super Creek',
     104502: '[Chiffon-Wrapped Mummy] Super Creek',
@@ -108,6 +112,7 @@ TRAINEES = {
     105301: '[Iron Ambition] Bamboo Memory',
     105601: '[Rising☆Fortune] Matikanefukukitaru',
     105602: '[Lucky Tidings] Matikanefukukitaru',
+    105701: '[Clear Bliss] Mr. C.B.',
     105801: '[Turbulent Blue] Meisho Doto',
     105802: "[Dot-o'-Lantern] Meisho Doto",
     105901: '[Off the Line] Mejiro Dober',
@@ -118,8 +123,12 @@ TRAINEES = {
     106102: '[Cheerleader in Noble White] King Halo',
     106201: '[Clippety-Tippety-Clop] Matikanetannhauser',
     106401: '[Line Breakthrough] Mejiro Palmer',
+    106501: '[Fun☆Fun☆Party Night] Daitaku Helios',
+    106601: '[Turbo Engine! Full Throttle!] Twin Turbo',
     106701: '[Natural Brilliance] Satono Diamond',
+    106702: "[Jade's Prosperity] Satono Diamond",
     106801: '[Gilded Shrine to Glory] Kitasan Black',
+    106802: "[Crane's Ambition] Kitasan Black",
     106901: '[Strength in Full Bloom] Sakura Chiyono O',
     107101: '[Crystalline] Mejiro Ardan',
     107201: '[Blazed Head, Covered Fists] Yaeno Muteki',
@@ -127,6 +136,7 @@ TRAINEES = {
     107801: '[Fluttertail Spirit] Yamanin Zephyr',
     108701: '[Flare] Aston Machan',
     109801: '[Eightfold☆Fortune] Copano Rickey',
+    109901: '[Starry Lightship] Hokko Tarumae',
     110001: '[Butterfly Sting] Wonder Acute',
 }
 
@@ -251,6 +261,18 @@ SSR_SUPPORTS = {
     30123: '[Glad Tidings] Narita Brian',
     30124: '[Are You Merry?] Air Groove',
     30125: "[Don't Stop Anymore!] Sakura Laurel",
+    30126: '[To Winds Untraveled] Yamanin Zephyr',
+    30127: '[Outrunning Misfortune] Special Week',
+    30128: '[Capricious Excellence] Sweep Tosho',
+    30129: '[From Icy Blues to Verdant Hues] Grass Wonder',
+    30130: '[To You] K.S.Miracle',
+    30131: '[Marvelous☆Chocolate Show] Marvelous Sunday',
+    30132: '[Transform! Garçon Form!] Biko Pegasus',
+    30133: '[Fondente Smile] Hishi Akebono',
+    30134: '[Radiant] Mejiro Ramonu',
+    30135: '[Hold Aloft the Blazing Torch] Katsuragi Ace',
+    30136: '[Unyielding Resolve] Symboli Kris S',
+    30137: '[Chasing Eternal Glory] Progenitors and Guides',
     30145: '[Welcome to Umayuru] Tanino Gimlet',
     30146: '[Run Forth! Dash On! Ever Forward!] Oguri Cap',
 }
@@ -261,32 +283,33 @@ SUPPORT_TYPES = {
     "Speed": (
         30002, 30003, 30014, 30015, 30018, 30020, 30025, 30026, 30028, 30039,
         30044, 30045, 30053, 30057, 30065, 30072, 30076, 30078, 30084, 30086,
-        30092, 30095, 30101, 30107, 30116, 30119, 30121, 30122,
+        30092, 30095, 30101, 30107, 30116, 30119, 30121, 30122, 30131, 30135,
     ),
     "Stamina": (
         30004, 30008, 30009, 30016, 30022, 30023, 30029, 30038, 30043, 30046,
         30059, 30062, 30069, 30075, 30079, 30087, 30090, 30099, 30104, 30110,
-        30113, 30115, 30118, 30125,
+        30113, 30115, 30118, 30125, 30127,
     ),
     "Power": (
         30005, 30007, 30017, 30024, 30032, 30033, 30034, 30042, 30047, 30056,
         30058, 30064, 30071, 30074, 30077, 30085, 30093, 30096, 30098, 30106,
-        30114, 30123, 30145,
+        30114, 30123, 30129, 30132, 30145,
     ),
     "Guts": (
         30001, 30006, 30011, 30012, 30019, 30027, 30030, 30040, 30048, 30060,
         30063, 30070, 30083, 30089, 30094, 30102, 30105, 30109, 30112, 30117,
-        30120,
+        30120, 30126, 30130, 30136,
     ),
     "Wit": (
         30010, 30013, 30031, 30041, 30054, 30055, 30061, 30066, 30068, 30073,
-        30082, 30088, 30091, 30097, 30100, 30103, 30108, 30111, 30124, 30146,
+        30082, 30088, 30091, 30097, 30100, 30103, 30108, 30111, 30124, 30128,
+        30133, 30134, 30146,
     ),
     "Friend": (
         30021, 30036, 30052, 30080,
     ),
     "Group": (
-        30067, 30081,
+        30067, 30081, 30137,
     ),
 }
 
@@ -298,6 +321,8 @@ SUPPORT_TYPES = {
 # weighs them for racing), averaged over every distance and running style.
 # Its Grand Concert is Grand Live. Tazuna and Riko only exist in URA and Unity.
 # A scenario's link cards (master single_mode_special_chara) get +20 there.
+# ponytail: a card without a row (30126-30137, added in 0.18.1 unrated) counts
+# as an average SSR, 100 everywhere; rate them when the tier list has them.
 # ponytail: a scenario past the rated four (Grand Masters) takes the card's mean;
 # add its column when someone rates the cards there.
 SUPPORT_VALUE = {

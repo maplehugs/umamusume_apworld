@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.1
+- APWorld: the cards released on Global since October are in the pool. Twelve
+  SSR supports (30126-30137, Yamanin Zephyr to Progenitors and Guides) and ten
+  trainees (Narita Brian [Ravenous Wolf], Mejiro Ryan [Marguerite Latte], Ines
+  Fujin [Melt Your Heart], Shinko Windy, Mr. C.B., Daitaku Helios, Twin Turbo,
+  Satono Diamond [Jade's Prosperity], Kitasan Black [Crane's Ambition], Hokko
+  Tarumae). `support_count` goes to 134, `trainee_count` to 113. The new
+  supports count as an average SSR in logic until they are rated. Needs a seed
+  made with the 0.18.1 APWorld; older seeds are unchanged.
+
 ## 0.18.0
 - New scenario: Grand Masters. `Scenario: Grand Masters` item, "Finish a Grand
   Masters career", its five rank checks and, with `g1_per_scenario`, its 34 G1
