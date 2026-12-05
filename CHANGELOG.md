@@ -23,6 +23,8 @@
   progress show in every career, in any scenario, and the evolutions picked on
   the spark screen replace the gold skills on the veteran. Eleven conditions
   that name a career event the game titles differently count as met.
+- `client_config.json` lists scenario 5 and the current resource version
+  (10008810, game 1.36.0).
 - Career: an event that follows a race's result is sent with the race-result
   timing (3), as the official server does, in every scenario.
 - Game setup: a clean install (no Hachimi yet) is recognised by the game's .exe,
