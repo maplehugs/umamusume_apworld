@@ -173,11 +173,10 @@ NOOP_SUCCESS = {
 # and winning a later URA goal race rendered Trackblazer's Twinkle Star Climax
 # screen over the URA career and softlocked. result_code 205 makes the client
 # show a plain error and stay on the setup screen instead.
-# (single_mode_live/start and single_mode_free/start are NOT here any more --
-# Grand Live and Trackblazer are implemented, see HANDLERS above. Everything
+# (single_mode_live/start, single_mode_free/start and single_mode_venus/start are
+# NOT here any more -- Grand Live, Trackblazer and Grand Masters are implemented, see HANDLERS above. Everything
 # still listed is a scenario we genuinely don't serve.)
 _UNSUPPORTED_STARTS = ("single_mode_team/start_team",
-                       "single_mode_venus/start",
                        "single_mode_pioneer/start", "single_mode_arc/start",
                        "single_mode_grand_masters/start",
                        "single_mode_project_l/start")

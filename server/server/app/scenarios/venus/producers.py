@@ -75,14 +75,14 @@ def _ack(n: int = 1) -> list:
 
 def beat(event_id, story_id, *, choices=None, timing=1, from_endpoint=False,
          once=None, priority=CE.PRIO_SCENARIO, resolver=None, payload=None,
-         show_clear=0, sort_id=0, hold=None, support_card_id=0) -> CE.Event | None:
+         show_clear=0, sort_id=0, hold=None, support_card_id=0, chara_id=0) -> CE.Event | None:
     if not story_playable(story_id):
         log.warning("venus: story %s missing from master; skipping %s", story_id, event_id)
         return None
     return CE.Event(
-        event_id=event_id, story_id=story_id, play_timing=timing,
+        event_id=event_id, story_id=event_engine.wire_story_id(story_id), play_timing=timing,
         timing_from_endpoint=from_endpoint,
-        choices=_ack() if choices is None else choices, chara_id=0,
+        choices=_ack() if choices is None else choices, chara_id=chara_id,
         support_card_id=support_card_id,
         once_key=once or f"venus:{event_id}", priority=priority, resolver=resolver,
         payload=payload or {}, source="venus", show_clear=show_clear,
@@ -99,15 +99,15 @@ def knowledge_event(goddess: int, sid: int, count: int, tag: str) -> CE.Event | 
 
 
 def levelup_events(full_state: dict, turn: int, hold: str | None = None) -> list:
-    out = []
+    """One banner for every level owed: the official server raises them all in
+    the one event (205110 at turn 25 took levels (2,2,1,1,2) to (3,3,2,2,2))."""
+    owed = impl.owed_levels(full_state)
+    if not owed:
+        return []
     event_id = LEVEL_UP[0] if int(turn) < impl.LATE_LEVELUP_TURN else LEVEL_UP[1]
-    for cmd, lv in impl.owed_levels(full_state):
-        ev = beat(event_id, LEVEL_UP[2], priority=PRIO_LAST, resolver="venus_levelup",
-                  once=f"venus:levelup:{cmd}:{lv}", payload={"command_id": cmd, "level": lv},
-                  hold=hold)
-        if ev:
-            out.append(ev)
-    return out
+    ev = beat(event_id, LEVEL_UP[2], priority=PRIO_LAST, resolver="venus_levelup",
+              once=f"venus:levelup:{impl.levels_shown(full_state)}", hold=hold)
+    return [ev] if ev else []
 
 
 def emit_levelups(full_state: dict, turn: int, hold: str | None = None) -> None:
@@ -237,11 +237,12 @@ def legacy_entry_and_event(full_state: dict, chara_info: dict) -> CE.Event | Non
         choices.append({"select_index": 1, "receive_item_id": g_index, "target_race_id": 0,
                         "gain_select_id_index": 2 * g_index - 1 if lv >= 4 else 2 * g_index,
                         "select_icon": 0})
-    entry = {"event_id": LEGACY[0], "chara_id": 0, "story_id": LEGACY[1], "play_timing": 6,
+    story = event_engine.wire_story_id(LEGACY[1])
+    entry = {"event_id": LEGACY[0], "chara_id": 0, "story_id": story, "play_timing": 6,
              "event_contents_info": {"support_card_id": 0, "show_clear": 0, "show_clear_sort_id": 0,
                                      "choice_array": choices, "tips_training_partner_id": None},
              "succession_event_info": None, "minigame_result": None}
-    return CE.Event(event_id=LEGACY[0], story_id=LEGACY[1], play_timing=6, raw=entry,
+    return CE.Event(event_id=LEGACY[0], story_id=story, play_timing=6, raw=entry,
                     once_key="venus:legacy", priority=PRIO_LAST, resolver="venus_legacy",
                     source="venus")
 
@@ -307,11 +308,11 @@ def final_events(full_state: dict, chara_info: dict, won: bool, sort_id: int) ->
     if chara and won and full_state.get(smt.HOT_SPRING_KEY):
         # Hot Spring Getaway (event 7) ahead of the won ending (real GM career).
         out.append(beat(smt._HOT_SPRING_EVENT_ID, hot, timing=3, priority=prio + 4,
-                        once="venus:hot_spring"))
+                        once="venus:hot_spring", chara_id=chara, choices=[]))  # official: her id, no choice
     story = 500000000 + chara * 1000 + (111 if won else 110)
     if chara:
         out.append(beat(TRAINEE_ENDING_WIN if won else TRAINEE_ENDING_LOSS, story, timing=3,
-                        priority=prio + 4, once="venus:trainee_ending",
+                        priority=prio + 4, once="venus:trainee_ending", chara_id=chara,
                         choices=([CE.Choice(effects=[{"type": "all_stats", "value": "+5"},
                                                      {"type": "skill_points", "value": "+20"}])]
                                  if won else [])))
@@ -416,7 +417,10 @@ def _after_fragments(full_state: dict, chara_info: dict) -> None:
 @CE.resolver("venus_levelup")
 def _levelup(full_state, chara_info, event, choice_number, **kw):
     p = event.payload or {}
-    impl.raise_facility(full_state, chara_info, int(p.get("command_id") or 0), int(p.get("level") or 1))
+    if p.get("command_id"):  # a career saved before one banner raised them all
+        impl.raise_facility(full_state, chara_info, int(p["command_id"]), int(p.get("level") or 1))
+    for cmd, lv in impl.owed_levels(full_state):
+        impl.raise_facility(full_state, chara_info, cmd, lv)
     impl.RI.refresh_home(full_state, chara_info)
     return {}
 
@@ -424,8 +428,13 @@ def _levelup(full_state, chara_info, event, choice_number, **kw):
 @CE.resolver("venus_announce")
 def _announce(full_state, chara_info, event, choice_number, **kw):
     turn = int((event.payload or {}).get("turn") or 0)
-    impl.announce(full_state, chara_info, turn)
+    sp = impl.announce(full_state, chara_info, turn)
     chara_info["playing_state"] = 12
+    if impl.on_global() and kw.get("viewer_id") and not sp.get("race_start_info"):
+        # Global's announce reply already carries the field (official traces:
+        # the same race_start_info venus_race_entry then repeats).
+        from . import endpoints
+        endpoints._simulate(full_state, kw["viewer_id"], chara_info, sp)
     return {}
 
 

@@ -370,6 +370,11 @@ def starting_scenario(st: dict) -> int:
     return int(st.get("slot_data", {}).get("starting_scenario") or 1)
 
 
+def seed_scenarios(st: dict) -> tuple:
+    """The scenarios this seed was generated with (before 0.18.0: the first four)."""
+    return tuple(st.get("slot_data", {}).get("scenarios") or (1, 2, 3, 4))
+
+
 def unlocked_scenarios(full_state: dict) -> set:
     st = ap_state(full_state)
     return {starting_scenario(st)} | {sid for sid in tables.SCENARIO_ITEM if _count(st, sid)}
@@ -612,7 +617,7 @@ def on_career_finished(full_state: dict, chara_info: dict | None, record: dict |
     if kind == "rank_score" and goal and score >= goal:
         _goal(st, f"rank score {score} >= {goal}")
     if kind == "all_scenarios" and all(
-        _LOCATION_IDS[tables.finish_location(sid)] in st["checked"] for sid in tables.SCENARIOS
+        _LOCATION_IDS[tables.finish_location(sid)] in st["checked"] for sid in seed_scenarios(st)
     ):
         _goal(st, "a career finished in every scenario")
 
@@ -940,10 +945,10 @@ def goal_progress(full_state: dict) -> dict:
         current = sum(_LOCATION_IDS[tables.g1_location(n)] in done_locs for n in tables.G1_RACES)
         label, unit, logic = f"Win {target} different G1s", "G1s", est >= 11000 + 150 * target and deck_ok(st, 11000 + 150 * target)
     elif kind == "all_scenarios":
-        target = len(tables.SCENARIOS)
-        current = sum(_LOCATION_IDS[tables.finish_location(s)] in done_locs for s in tables.SCENARIOS)
+        target = len(seed_scenarios(st))
+        current = sum(_LOCATION_IDS[tables.finish_location(s)] in done_locs for s in seed_scenarios(st))
         label, unit = "Finish a career in every scenario", "scenarios"
-        logic = unlocked_scenarios(full_state) >= set(tables.SCENARIOS)
+        logic = unlocked_scenarios(full_state) >= set(seed_scenarios(st))
     elif kind == "legend_race":
         target = len(tables.LEGEND_LADDER)
         current = sum(_LOCATION_IDS[tables.legend_location(t[0])] in done_locs for t in tables.LEGEND_LADDER)

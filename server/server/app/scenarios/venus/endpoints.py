@@ -129,8 +129,9 @@ def handle_race_entry(payload: dict) -> dict:
     turn = _race_turn(full_state, chara_info, payload)
     if int(sp.get("turn") or 0) != turn or not sp.get("program_id"):
         return _refused("venus_race_entry", f"no special race on turn {turn}")
-    if not sp.get("race_start_info"):
-        _simulate(full_state, viewer_id, chara_info, sp)
+    if not sp.get("race_start_info") or \
+            sp.get("running_style") != _smt()._player_running_style(full_state, chara_info):
+        _simulate(full_state, viewer_id, chara_info, sp)   # not drawn yet, or she changed strategy since
     sp["stage"] = "entered"
     chara_info["playing_state"] = 13
     response = _envelope(career, chara_info, ("chara_info",))
@@ -150,7 +151,10 @@ def _simulate(full_state: dict, viewer_id, chara_info: dict, sp: dict) -> None:
                 if k != "frame_order"})
     rsi["continue_num"] = int(sp.get("continue_used") or 0)
     rsi.setdefault("is_force_running_style", 0)
-    rsi.setdefault("sub_weather", 0)
+    if impl.on_global():
+        rsi.pop("sub_weather", None)      # not in Global's race_start_info
+    else:
+        rsi.setdefault("sub_weather", 0)
     sim = smt._simulate_career_race(chara_info, viewer_id, M.program_instance(program),
                                     running_style=style, program_id=program)
     if sim:

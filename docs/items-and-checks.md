@@ -6,19 +6,19 @@ Generated from `umamusume/tables.py`.
 
 A seed has one item per check: every check you can send holds something for
 someone in the multiworld, and as many items come back to you. With the example
-YAML's defaults that is **170 checks out, 170 items in**:
+YAML's defaults that is **176 checks out, 176 items in**:
 
 | Checks you send | Count |
 |---|---|
 | Team Trials races won | 50 |
 | G1 wins | 34 |
-| Scenario ranks B/A/S/SS/UG (4 scenarios) | 20 |
+| Scenario ranks B/A/S/SS/UG (5 scenarios) | 25 |
 | Finish a career with a trainee (5 starting + 15) | 20 |
 | Different races won, every 5 | 15 |
 | Fans, every 250k | 12 |
 | Legend Race ladder C..SS+ | 10 |
 | Global rank B+..UG1 (up to the goal) | 5 |
-| Finish a scenario (final won) | 4 |
+| Finish a scenario (final won) | 5 |
 
 | Items you get, most first | Count | What it does |
 |---|---|---|
@@ -32,7 +32,7 @@ YAML's defaults that is **170 checks out, 170 items in**:
 | RP Refill | ~5 | Team Trials RP to full. |
 | Progressive Starting Stats | 5 | +20 every stat at career start. |
 | Minor Starting Skill Points | ~3 | +50 SP at career start, forever. |
-| Scenarios | 3 | Every scenario but your starting one. |
+| Scenarios | 4 | Every scenario but your starting one. |
 | Progressive Starting Skill Points | 3 | +200 SP at career start. |
 | Progressive RP Recovery | 3 | Team Trials RP refills twice as fast each. |
 | Progressive Training Guard | 2 | Failure rate x0.75 each. |
@@ -49,21 +49,22 @@ more SSR cards (still even by stat), half filler,
 
 ### Turning checks on and off
 
-Simulated seeds, everything else default:
+Simulated seeds, everything else default (the item columns are from before Grand
+Masters, which added a scenario item and up to 40 checks: a little more of each now):
 
 | Checks on | Checks | Cards | Crystals | Filler (traps) | From the start |
 |---|---|---|---|---|---|
-| Nothing (only scenario finishes and trainees) | 24 | 30 (24 from the start) | 24 (all from the start) | 0 | 93: 24 cards, 24 crystals, 20 awakenings, all Progressive buffs |
-| Only G1 | 58 | 30 | 24 (14 from the start) | 0 | 59: 14 crystals, 20 awakenings, all Progressive Training, the Starting buffs |
-| Everything but Team Trials | 120 | 30 | 27 | 0 | nothing |
-| **Default** | **170** | **51** | **31** | **25 (7)** | nothing |
-| Everything, `g1_per_scenario`, Team Trials 100 | 358 | 122 (all of them) | 31 | 142 (38) | nothing |
+| Nothing (only scenario finishes and trainees) | 25 | 30 (24 from the start) | 24 (all from the start) | 0 | 93: 24 cards, 24 crystals, 20 awakenings, all Progressive buffs |
+| Only G1 | 59 | 30 | 24 (14 from the start) | 0 | 59: 14 crystals, 20 awakenings, all Progressive Training, the Starting buffs |
+| Everything but Team Trials | 126 | 30 | 27 | 0 | nothing |
+| **Default** | **176** | **51** | **31** | **25 (7)** | nothing |
+| Everything, `g1_per_scenario`, Team Trials 100 | 398 | 122 (all of them) | 31 | 142 (38) | nothing |
 
 | Group | Checks | Option |
 |---|---|---|
 | Team Trials races won | 0-100 (50) | `team_trials_checks` |
-| G1 wins | 34, +136 per scenario | `g1_checks`, `g1_per_scenario` |
-| Scenario ranks | 20 | `scenario_rank_checks` |
+| G1 wins | 34, +170 per scenario | `g1_checks`, `g1_per_scenario` |
+| Scenario ranks | 25 | `scenario_rank_checks` |
 | Different races | 15 | `unique_race_checks` |
 | Fans | 12 | `fan_checks` |
 | Legend Race | 10 | `legend_ladder` |
@@ -79,7 +80,7 @@ see [options](options.md#excluding-checks).
 
 | Item | Copies | Effect |
 |---|---|---|
-| Scenario: URA Finale / Unity Cup / Grand Live / Trackblazer | 1 each, except your starting scenario | Unlocks that scenario on the career screen. |
+| Scenario: URA Finale / Unity Cup / Grand Live / Trackblazer / Grand Masters | 1 each, except your starting scenario | Unlocks that scenario on the career screen. |
 | Progressive Speed/Stamina/Power/Guts/Wit Training | 3 each | +20% that stat's training gain and +50 to its cap, per copy. |
 | Progressive Starting Stats | 5 | +20 to every stat at career start. |
 | Progressive Starting Skill Points | 3 | +200 skill points at career start. |
@@ -125,7 +126,7 @@ Default weights (`trap_weights` changes them).
 ### G1 wins (g1_checks)
 
 With `g1_per_scenario` there is also "Win <G1> in <scenario>" for each G1 below in
-each of the 4 scenarios (136 more).
+each of the 5 scenarios (170 more).
 
 - Win February Stakes
 - Win Takamatsunomiya Kinen
@@ -165,7 +166,7 @@ each of the 4 scenarios (136 more).
 ### Scenarios
 
 "Finish a <scenario> career" needs the scenario's final won: 1st place in the
-turn-78 race (URA's Finals; in Trackblazer the last Climax leg). "Finish a career
+turn-78 race (URA's Finals; in Trackblazer the last Climax leg; in Grand Masters the last Grand Masters race). "Finish a career
 with <trainee>" only needs the career to reach its last turn, final won or not.
 A goal missed mid-career ends the career early and counts for neither.
 
@@ -173,6 +174,7 @@ A goal missed mid-career ends the career early and counts for neither.
 - Finish a Unity Cup career
 - Finish a Grand Live career
 - Finish a Trackblazer career
+- Finish a Grand Masters career
 - `<Scenario>: rank B / A / S / SS / UG` (scenario_rank_checks)
 
 ### Global rank ladder (global_rank_ladder)

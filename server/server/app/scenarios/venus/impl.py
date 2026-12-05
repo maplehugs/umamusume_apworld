@@ -21,6 +21,7 @@ import logging
 import random
 
 from ... import career_events as CE
+from ... import region
 from ..ramen import impl as RI
 from . import formula, master as M
 
@@ -77,6 +78,15 @@ LOSS_BASE = {1: (5, 40), 2: (10, 50), 3: (15, 60)}
 DARLEY_SP = {1: 20, 2: 30, 3: 45}
 BYERLEY_STATS = 10
 DARLEY_RACE_MULT = 1.35
+
+
+def on_global() -> bool:
+    """Global's server differs from JP's in what it puts in venus_data_set (official
+    Global traces, 2026-12): fragments are offered for the enabled commands only and
+    under the ids the screen shows (601-605 in camp, with the camp's outing and race),
+    never while a wisdom waits; command_info_array is in every reply; and the goddesses
+    are listed from the turn they arrive."""
+    return region.CURRENT_REGION.get() == "global"
 
 
 # ================================================================ state ===
@@ -290,6 +300,7 @@ def roll_offers(full_state: dict, chara_info: dict, turn: int, home_commands) ->
     st = state(full_state)
     if int(st["offers"].get("turn") or 0) == int(turn) and st["offers"].get("rows") is not None:
         return st["offers"]["rows"]
+    st["offers_prev"] = st["offers"]     # still on screen while a chain holds that turn (Global)
     rows: list = []
     if not offers_blocked(st, turn):
         rng = rng_for(full_state, "offer", turn)
@@ -297,8 +308,12 @@ def roll_offers(full_state: dict, chara_info: dict, turn: int, home_commands) ->
         camp = int(turn) in SUMMER_TURNS
         goal = _is_goal_turn(chara_info, turn)
         all_friend = wisdom_on(st, turn, M.BYERLEY)
+        only_enabled = on_global()
+        enabled = {(int(c.get("command_type") or 0), int(c.get("command_id") or 0))
+                   for c in home_commands or () if c.get("is_enable")}
         trainings = {formula.SUMMER_TO_BASE.get(int(c.get("command_id") or 0), int(c.get("command_id") or 0)): c
-                     for c in home_commands or () if int(c.get("command_type") or 0) == 1}
+                     for c in home_commands or () if int(c.get("command_type") or 0) == 1
+                     and (c.get("is_enable") or not only_enabled)}
         for cid in (101, 102, 103, 105, 106):
             if cid not in trainings:
                 continue
@@ -310,8 +325,10 @@ def roll_offers(full_state: dict, chara_info: dict, turn: int, home_commands) ->
             if boost and cid == 106:
                 boost = rng.random() < WIT_BOOST_CHANCE
             rows.append([1, cid, M.spirit_id(goddess, type_), int(boost and not seven)])
-        if not camp:
+        if not camp or only_enabled:
             for ctype, cid in ((3, 0), (4, 401), (7, 701)):
+                if only_enabled and not ((ctype, cid) in enabled or (ctype == 3 and any(t == 3 for t, _ in enabled))):
+                    continue
                 goddess = rng.choice(M.GODDESSES)
                 type_ = _roll_type(rng, cid, ctype)
                 boost = rng.random() < BOOST_CHANCE.get(ctype, 0)
@@ -331,7 +348,7 @@ def _is_goal_turn(chara_info: dict, turn: int) -> bool:
 
 def offer_for(st: dict, turn: int, ctype: int, command_id: int):
     """(spirit_id, count) the command taken on `turn` earns, or None."""
-    if int(st["offers"].get("turn") or 0) != int(turn):
+    if int(st["offers"].get("turn") or 0) != int(turn) or (on_global() and wisdom_ready(st)):
         return None
     cid = formula.SUMMER_TO_BASE.get(int(command_id or 0), int(command_id or 0))
     if ctype == 3:
@@ -343,10 +360,17 @@ def offer_for(st: dict, turn: int, ctype: int, command_id: int):
 
 
 def command_info_rows(st: dict, turn: int) -> list:
-    if int(st["offers"].get("turn") or 0) != int(turn):
+    offers = next((o for o in (st["offers"], st.get("offers_prev") or {})
+                   if int(o.get("turn") or 0) == int(turn)), None)
+    if offers is None:
         return []
-    return [{"command_type": r[0], "command_id": r[1], "spirit_id": r[2], "is_boost": r[3]}
-            for r in st["offers"].get("rows") or ()]
+    glob = on_global()
+    if glob and wisdom_ready(st):
+        return []
+    camp = formula.BASE_TO_SUMMER if glob and int(turn) in SUMMER_TURNS else {}
+    return [{"command_type": r[0], "command_id": camp.get(r[1], r[1]) if r[0] == 1 else r[1],
+             "spirit_id": r[2], "is_boost": r[3]}
+            for r in offers.get("rows") or ()]
 
 
 # =============================================================== wisdom ===
@@ -421,6 +445,13 @@ def owed_levels(full_state: dict) -> list:
         for lv in range(have + 1, target + 1):
             out.append((cmd, lv))
     return out
+
+
+def levels_shown(full_state: dict) -> int:
+    """Every facility's shown level, summed: it only moves when a banner resolves."""
+    st = state(full_state)
+    return sum(max(facility_level(full_state, c), int(st["shown_levels"].get(str(c), 1)))
+               for c in formula.TRAINING_COMMANDS)
 
 
 def raise_facility(full_state: dict, chara_info: dict, command_id: int, lv: int) -> None:
@@ -763,11 +794,12 @@ def data_set(full_state: dict, chara_info: dict, home_info: dict, full: bool, *,
     return {
         "race_start_info": race_start_info,
         "race_scenario": race_scenario,
-        "command_info_array": command_info_array(st, home_info, turn) if full else None,
+        "command_info_array": command_info_array(st, home_info, turn) if full or on_global() else None,
         "evaluation_info_array": evaluation_array(chara_info),
         "spirit_info_array": spirit_info_array(st),
         "venus_spirit_active_effect_info_array": active_rows(st, turn),
-        "venus_chara_info_array": [{"chara_id": g, "venus_level": level(st, g)} for g in M.GODDESSES],
+        "venus_chara_info_array": [] if on_global() and turn < FIRST_OFFER_TURN else
+                                  [{"chara_id": g, "venus_level": level(st, g)} for g in M.GODDESSES],
         "venus_chara_command_info_array": command_info_rows(st, turn),
         "venus_race_condition": race_condition(st, turn),
         "venus_race_history_array": [dict(r) for r in st["races"]],

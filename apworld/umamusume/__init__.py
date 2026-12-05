@@ -78,7 +78,7 @@ class UmamusumeWorld(World):
 
     def generate_early(self) -> None:
         o = self.options
-        pick = o.starting_scenario.value  # 0 ura, 1 shuffled, 2-4 that scenario
+        pick = o.starting_scenario.value  # 0 ura, 1 shuffled, 2-5 that scenario
         self.start_scenario = self.random.choice(sorted(tables.SCENARIOS)) if pick == 1 else max(1, pick)
         if o.starting_trainees == o.starting_trainees.option_shuffled:
             self.starters = self.random.sample(sorted(tables.TRAINEES), o.starting_trainee_count.value)
@@ -407,6 +407,7 @@ class UmamusumeWorld(World):
             "trainees": self.trainees,
             "starting_trainees": self.starters,
             "starting_scenario": self.start_scenario,
+            "scenarios": sorted(tables.SCENARIOS),  # a seed from before Grand Masters has no such key
             "starting_supports": self.start_supports,
             "support_tickets": self.ticket_order,  # Nth ticket of a type -> Nth card here
             "deck_needs": True,  # the tracker applies tables.DECK_NEEDS and LEGEND_NEEDS

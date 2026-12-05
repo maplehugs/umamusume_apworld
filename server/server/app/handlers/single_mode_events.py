@@ -91,6 +91,8 @@ _SCENARIO_STORY = {
     203019: 400000005, 203020: 400000005, 203021: 400000005,
     203022: 400000005, 203023: 400000005,
     203046: 400000009, 203047: 400000010, 203048: 400000011, 203049: 400000012,
+    # GRAND MASTERS: the Director's tiers (official Global traces: 400000009-012).
+    205113: 400000009, 205114: 400000010, 205115: 400000011, 205116: 400000012,
     # RAMEN (JP scenario 14): the Director's Appraisal tiers. Unlisted, they
     # went out as a CHARACTER event (story 0, the trainee's chara_id) and the
     # client dropped to title (JP capture: 400000009-012, chara 0, timing 6).
@@ -128,6 +130,7 @@ _PLAY_TIMING = {
     1002: 6, 1003: 6, 1004: 6, 1005: 6,
     1007: 6, 1008: 6, 1009: 6, 1010: 6,
     1026: 6,
+    205113: 6, 205114: 6, 205115: 6, 205116: 6,   # Grand Masters appraisal (official Global)
     # Grand Live's level-up / appraisal families -- same post-command context
     # as URA's, and what the beats that used to carry them already served.
     202056: 6, 202057: 6, 202058: 6, 202059: 6, 202060: 6,

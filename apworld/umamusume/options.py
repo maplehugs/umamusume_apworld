@@ -79,7 +79,7 @@ class G1PerScenario(Toggle):
 
 
 class StartingScenario(Choice):
-    """The scenario you start with; the other 3 are items. shuffled: one picked at
+    """The scenario you start with; the others are items. shuffled: one picked at
     random (so does `random`, the YAML's own random pick)."""
 
     display_name = "Starting Scenario"
@@ -88,6 +88,7 @@ class StartingScenario(Choice):
     option_unity_cup = 2
     option_grand_live = 3
     option_trackblazer = 4
+    option_grand_masters = 5
     default = 0
 
 

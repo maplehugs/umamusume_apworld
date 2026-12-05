@@ -36,6 +36,12 @@ REDIRECT_SHA256 = "a4de623a493f74b9d129903d2a20b15d4b3694a9ff7117c00b0dc3e36ade3
 LOADER = "cri_mana_vpx.dll"
 
 
+def _is_game(game: Path) -> bool:
+    """The game's folder holds its .exe. A clean install has no cri_mana_vpx.dll there
+    (the game's own is in *_Data/Plugins/x86_64): that name in the folder is Hachimi."""
+    return any(game.glob("UmamusumePrettyDerby*.exe"))
+
+
 def _status() -> dict:
     try:
         return json.loads(client.status_path().read_text())
@@ -161,7 +167,7 @@ def setup(viewer, args):
         rows.append({"ok": bool(ok), "name": name, "detail": detail})
 
     game = hachimi.parent
-    can_install = hachimi.name == "hachimi" and (game / LOADER).is_file()  # the game folder is really there
+    can_install = hachimi.name == "hachimi" and _is_game(game)  # the game folder is really there
     if hachimi.is_dir():
         row(True, "Hachimi folder", str(hachimi))
     elif can_install:
@@ -172,7 +178,7 @@ def setup(viewer, args):
         row(False, "Hachimi folder", f"game not found at {game}. Steam > right-click the game > Manage > Browse local files, then paste that folder below and press Save")
     if hachimi.is_dir() and can_install:
         ok = _has_hachimi(game)
-        row(ok, LOADER, "Hachimi" if ok else "the game's own file (a game update or Steam verify restores it): Fix reinstalls Hachimi")
+        row(ok, LOADER, "Hachimi" if ok else "not Hachimi: Fix installs it")
         fixable |= not ok
     redirect = hachimi / DLLS[0]
     row(redirect.is_file(), DLLS[0], "installed" if redirect.is_file()
@@ -223,8 +229,8 @@ def set_game_dir(viewer, args):
         game = Path(text).expanduser()
         if game.is_file():  # the .exe itself was pasted
             game = game.parent
-        if not (game / LOADER).is_file():
-            raise OpError(f"{game} isn't the game's folder: it has no {LOADER}. Steam > right-click the game > Manage > Browse local files, and paste that folder.")
+        if not _is_game(game):
+            raise OpError(f"{game} isn't the game's folder: it has no UmamusumePrettyDerby.exe. Steam > right-click the game > Manage > Browse local files, and paste that folder.")
         data["game_dir"] = str(game)
     _write(data)
     return setup(viewer, args)
@@ -237,14 +243,11 @@ def setup_fix(viewer, args):
     config.json.bak). config.json only exists after the game ran once with Hachimi."""
     hachimi = archipelago.hachimi_dir()
     game = hachimi.parent
-    if hachimi.name != "hachimi" or not (game / LOADER).is_file():
+    if hachimi.name != "hachimi" or not _is_game(game):
         raise OpError(f"The game isn't at {game}: set the game folder in Game setup (Steam > right-click the game > Manage > Browse local files).")
-    if not _has_hachimi(game):  # also after a game update or Steam verify put the game's own file back
-        orig = game / (LOADER + ".orig")  # the game's own file: how you undo this
-        if not orig.exists():
-            part = orig.with_name(orig.name + ".part")
-            shutil.copyfile(game / LOADER, part)
-            part.replace(orig)
+    if not _has_hachimi(game):  # a clean install has no such file here; deleting it undoes this
+        if (game / LOADER).is_file() and not (game / (LOADER + ".orig")).exists():
+            shutil.copyfile(game / LOADER, game / (LOADER + ".orig"))  # whatever was there
         _fetch(HACHIMI_URL, game / LOADER, HACHIMI_SHA256)
     hachimi.mkdir(exist_ok=True)
     if not (hachimi / DLLS[0]).is_file():

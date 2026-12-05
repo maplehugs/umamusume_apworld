@@ -16,7 +16,7 @@ brackets.
 
 | Option | Values | What it does |
 |---|---|---|
-| `starting_scenario` | **ura**, unity_cup, grand_live, trackblazer, shuffled | The scenario you start with; the other 3 are items. `shuffled` (or `random`) picks one at random. |
+| `starting_scenario` | **ura**, unity_cup, grand_live, trackblazer, grand_masters, shuffled | The scenario you start with; the other 4 are items. `shuffled` (or `random`) picks one at random. |
 | `starting_trainees` | **shuffled**, default | Your Archipelago save starts with random trainees, or a new account's usual five. (Don't write `random` here: in a yaml that picks one of the options at random.) |
 | `starting_trainee_count` | 1-10 [**5**] | How many random trainees you start with (shuffled). |
 | `duplicate_supports` | true/false [**false**] | SSR Tickets can give a card you already have (good cards still more likely); the copy limit-breaks it like in the game. Logic counts a copy as a limit break. |
@@ -36,8 +36,8 @@ Turn whole groups off to make a shorter seed:
 |---|---|---|
 | `g1_checks` | on | 34: win each G1 |
 | `g1_place` | 1 (1-3) | The place a G1 check needs: 1 = win, 2 = 2nd or better, 3 = top 3. |
-| `g1_per_scenario` | off | 136 more: win each G1 in each scenario ("Win Arima Kinen in Grand Live"), in logic once you have that scenario. Needs `g1_checks`; the plain G1 checks and the g1_collector goal still count a G1 won anywhere. |
-| `scenario_rank_checks` | on | 20: rank B/A/S/SS/UG in each scenario |
+| `g1_per_scenario` | off | 170 more: win each G1 in each scenario ("Win Arima Kinen in Grand Live"), in logic once you have that scenario. Needs `g1_checks`; the plain G1 checks and the g1_collector goal still count a G1 won anywhere. |
+| `scenario_rank_checks` | on | 25: rank B/A/S/SS/UG in each scenario |
 | `global_rank_ladder` | on | 7: rank B+, A+, S+, SS+, UG1, UG2, UG3 in any scenario |
 | `unique_race_checks` | on | 15: win 5, 10, 15 ... 75 different races |
 | `legend_ladder` | on | 10: beat the C, C+, B, B+, A, A+, S, S+, SS and SS+ rivals in Legend Race, in turn (free entries on the Archipelago save) |
@@ -49,7 +49,7 @@ Turn whole groups off to make a shorter seed:
 | `team_trials_roulette` | **false** | true: Team Trials checks hold your own good filler and traps instead of multiworld items (never progression). |
 | `team_trials_trap_percentage` | 25 (0-100) | With `team_trials_roulette`: percent of the Team Trials checks that hold a trap (25 with 50 checks = 12 traps, 38 good). |
 
-Always on: finish a career in each scenario (4) and finish a career with each
+Always on: finish a career in each scenario (5) and finish a career with each
 of your starting trainees and each shuffled one (`starting_trainee_count` + `trainee_count`).
 
 A short seed (about 40 checks): `g1_checks: false`, `scenario_rank_checks: false`,

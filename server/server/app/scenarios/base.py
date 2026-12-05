@@ -221,6 +221,10 @@ class Scenario:
         is URA."""
         return None, False
 
+    def on_served_turn(self, data: dict, full_state: dict, served: int, run_turn: int) -> None:
+        """The turn this reply shows is decided (a hold may keep it behind the
+        run's): last chance to make the envelope match it. Nothing by default."""
+
     def held_turn(self, full_state: dict) -> int:
         """A turn number to SERVE in place of chara_info.turn, or 0 for none.
 

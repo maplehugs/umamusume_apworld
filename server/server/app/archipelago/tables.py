@@ -11,10 +11,10 @@ GAME = "Umamusume Pretty Derby"
 
 # The apworld release these tables ship with (the server's Archipelago mod and the
 # world are released together: a newer apworld needs the matching server).
-APWORLD_VERSION = "0.17.0"
+APWORLD_VERSION = "0.18.0"
 APWORLD_REPO = "maplehugs/umamusume_apworld"
 
-SCENARIOS = {1: "URA Finale", 2: "Unity Cup", 3: "Grand Live", 4: "Trackblazer"}
+SCENARIOS = {1: "URA Finale", 2: "Unity Cup", 3: "Grand Live", 4: "Trackblazer", 5: "Grand Masters"}
 
 # Trainees a fresh account already owns (data/seeds/load_index_fresh.json).
 STARTING_TRAINEES = (100701, 100801, 100901, 104101, 105201)
@@ -298,6 +298,8 @@ SUPPORT_TYPES = {
 # weighs them for racing), averaged over every distance and running style.
 # Its Grand Concert is Grand Live. Tazuna and Riko only exist in URA and Unity.
 # A scenario's link cards (master single_mode_special_chara) get +20 there.
+# ponytail: a scenario past the rated four (Grand Masters) takes the card's mean;
+# add its column when someone rates the cards there.
 SUPPORT_VALUE = {
     30001: ( 95,  95, 100, 110),
     30002: (115, 115, 120, 125),  # links to Grand Live
@@ -430,7 +432,8 @@ def support_score(cards, scenario: int, crystals: int | None, per_card: int, dec
     card is worth half until maxed: 4 limit breaks, from its own copies
     (duplicate_supports) and then crystals, best cards first."""
     def value(c):
-        return per_card * SUPPORT_VALUE.get(c, (100,) * 4)[scenario - 1] // 100
+        v = SUPPORT_VALUE.get(c, (100,) * 4)
+        return per_card * (v[scenario - 1] if scenario <= len(v) else sum(v) // len(v)) // 100
     copies = {}
     for c in cards:
         if c is not None:

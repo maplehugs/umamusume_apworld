@@ -135,6 +135,28 @@ class Venus(Scenario):
         return {102: [(90, 205116, 5), (70, 205115, 4), (40, 205114, 3), (0, 205113, 2)],
                 103: [(90, 1010, 5), (70, 1009, 4), (40, 1008, 3), (0, 1007, 2)]}
 
+    def on_served_turn(self, data, full_state, served, run_turn):
+        """Global's envelope follows the turn ON SCREEN: while a chain holds the
+        played turn its fragment offers stay, and after a wisdom so do the full
+        table and the effect (official traces: both go when the turn advances)."""
+        vd = data.get("venus_data_set")
+        if not impl.on_global() or not isinstance(vd, dict) or served >= run_turn:
+            return
+        st = impl.state(full_state)
+        vd["venus_chara_command_info_array"] = impl.command_info_rows(st, served)
+        if int((st.get("active") or {}).get("turn") or 0) == served and st["uses"]:
+            for key in ("spirit_info_array", "venus_spirit_active_effect_info_array"):
+                vd[key] = st["uses"][-1][key]
+
+    def home_commands(self, full_state, chara_info, turn, commands):
+        """Turns 73-77 are training only: the official server lists the race
+        command disabled there (a race entered then ran the GM final early)."""
+        if 73 <= int(turn or 0) <= 77:
+            for c in commands:
+                if c.get("command_id") == 401:
+                    c["is_enable"] = 0
+        return commands
+
     # ------------------------------------------------------------ endpoints --
     def extra_endpoints(self) -> dict:
         return dict(endpoints.HANDLERS)
@@ -191,9 +213,12 @@ class Venus(Scenario):
         st = impl.state(full_state)
         sp = st["sprace"]
         rsi = scenario = reward = None
+        glob = impl.on_global()
         if call in ("venus_race_entry", "venus_race_start") or (
-                call == "load" and live_ps in (13, 14)):
+                call == "load" and live_ps in (13, 14)) or (glob and live_ps == 12):
             rsi = sp.get("race_start_info")
+        elif glob and call == "load":
+            rsi, scenario = [], ""        # official Global: empty, not null, on a load
         if call == "venus_race_start":
             scenario = sp.get("race_scenario")
         if call == "venus_race_end":

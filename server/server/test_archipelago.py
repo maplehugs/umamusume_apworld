@@ -291,4 +291,7 @@ assert all(registry.get(p) for p in ("banner/url", "live_theater_performers_pres
 a, b = ap._seed_ladder("seed-a"), ap._seed_ladder("seed-b")
 assert a == ap._seed_ladder("seed-a") and len(set(a)) == len(a) and a != b
 assert all(ap._row_key(r) == ap._row_key(d) for r, d in zip(a, ap.LADDER_ROWS))
+# a seed from before Grand Masters has four scenarios: its all_scenarios goal must not wait for a fifth
+assert ap.seed_scenarios({"slot_data": {}}) == (1, 2, 3, 4)
+assert ap.seed_scenarios({"slot_data": {"scenarios": [1, 2, 3, 4, 5]}}) == (1, 2, 3, 4, 5)
 print("archipelago self-check: ok")

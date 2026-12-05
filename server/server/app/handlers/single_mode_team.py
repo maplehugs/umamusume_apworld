@@ -1514,6 +1514,7 @@ def _attach_scenario_data_set(viewer_id, response: dict, endpoint: str = "") -> 
         run_turn = int(ci_turn.get("turn") or 0)
         served, moved = _served_turn(full_state, ci_turn, held or run_turn)
         ci_turn["turn"] = served
+        scen.on_served_turn(data, full_state, served, run_turn)
         if moved:
             state_store.save_state(viewer_id, full_state)
         # The race schedule belongs to the turn ON SCREEN, so it is built here,
@@ -6629,7 +6630,8 @@ def _handle_ura_check_event(payload: dict) -> dict:
     # applying single_mode_events.apply_effect a second time for an id the
     # pipeline just paid would double every stat/energy/mood gain on it.
     ce_resolution = career_events.resolve(full_state, updated, event_id, payload.get("choice_number"),
-                                          career=career, current_turn=turn)
+                                          career=career, current_turn=turn,
+                                          viewer_id=payload.get("viewer_id"))
     # A resolver hands back response-shaping needs it can't do itself (it only
     # gets full_state/chara_info -- not this response's `data`) via its extra
     # dict. Known keys, generic on purpose so a new resolver never has to
@@ -8636,6 +8638,10 @@ def handle_ura_race_out(payload: dict) -> dict:
         except Exception:
             log.exception("scenario turn-hold failed post-race; skipping")
         try:
+            # race_out opens a timing-3 chain: without this the events behind it
+            # kept whatever the last exec_command / race_entry left (official
+            # Global GM: the knowledge event after a race is timing 3).
+            career_events.note_endpoint(full_state, "race_out")
             _poll_career_events(response, full_state, career, payload,
                                 turn=played_turn)
         except Exception:

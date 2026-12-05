@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.18.0 (unreleased)
+- New scenario: Grand Masters. `Scenario: Grand Masters` item, "Finish a Grand
+  Masters career", its five rank checks and, with `g1_per_scenario`, its 34 G1
+  checks; `starting_scenario: grand_masters`. Needs a seed made with the 0.18.0
+  APWorld: older seeds keep their four scenarios (and their goal) as they were.
+- Grand Masters follows the official Global server where it differs from JP:
+  fragment offers only on the commands you can use (601-605 in camp) and none
+  while a wisdom waits, the wisdom's table and effect stay until the turn ends,
+  one level-up banner for every facility that rose, the appraisal and ending
+  events with their own ids and timing, the race field already in the reply that
+  announces a Grand Masters race, no race command on turns 73-77.
+- Career: an event that follows a race's result is sent with the race-result
+  timing (3), as the official server does, in every scenario.
+- Game setup: a clean install (no Hachimi yet) is recognised by the game's .exe,
+  so the Game folder box accepts it and Fix installs Hachimi there.
+
 ## 0.17.2
 - Game setup: Fix failed with "HTTP Error 404" on `hachimi_redirect.dll` because
   the upstream download is gone. The server package now carries the file, and a

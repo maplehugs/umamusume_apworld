@@ -6,7 +6,7 @@ Umamusume Pretty Derby:
   goal_rank_score: 20000
   goal_g1_count: 24
   logic_difficulty: normal
-  starting_scenario: ura           # ura, unity_cup, grand_live, trackblazer or shuffled
+  starting_scenario: ura           # ura, unity_cup, grand_live, trackblazer, grand_masters or shuffled
   starting_trainees: shuffled
   starting_trainee_count: 5
   starting_supports: 0
@@ -18,7 +18,7 @@ Umamusume Pretty Derby:
   trainee_awakenings: one_per_trainee  # or a number (capped at your trainees)
   g1_checks: true
   g1_place: 1
-  g1_per_scenario: false           # true: each G1 in each scenario too (+136 checks)
+  g1_per_scenario: false           # true: each G1 in each scenario too (+170 checks)
   scenario_rank_checks: true
   global_rank_ladder: true
   unique_race_checks: true
