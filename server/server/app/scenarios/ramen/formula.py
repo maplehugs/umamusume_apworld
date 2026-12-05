@@ -188,6 +188,9 @@ def is_friendship_training(chara_info: dict, command_id: int, partners) -> bool:
     return False
 
 
+SLOW_METABOLISM = 4
+
+
 def home_raw(chara_info: dict, command_id: int, level: int, partners,
              card_levels: dict | None = None, table: dict | None = None,
              sp: int | None = None, friend_fn=None) -> dict:
@@ -204,6 +207,17 @@ def home_raw(chara_info: dict, command_id: int, level: int, partners,
     friendship = 1.0
     bonus = {tt: 0.0 for tt in base}
     cards = facility_cards(chara_info, partners)
+    bodies = len(cards) + npc_bodies(partners)
+    deck_bonds = bonds(chara_info)
+    # What the conditional training-effect uniques look at (tf.EFFECT_TRAINING_IF_*;
+    # official Global Grand Masters: 30107 Maruzensky's +5% per facility level was
+    # every speed preview that read 1 low).
+    situation = dict(
+        total_fan=int(chara_info.get("fans") or 0),
+        current_vital=int(chara_info.get("vital") or 0), max_vital=int(chara_info.get("max_vital") or 0),
+        deck_bond_sum=sum(deck_bonds.get(p, 0) for p in deck(chara_info)),
+        cards_in_facility=bodies,
+        facility_level=5 if command_id in SUMMER_TO_BASE else max(1, min(5, int(level or 1))))
     for sid, bond in cards:
         lv = int((card_levels or {}).get(sid) or max_level(sid))
 
@@ -211,6 +225,13 @@ def home_raw(chara_info: dict, command_id: int, level: int, partners,
             return card_effect(_sid, t, _lv) + unique_effect(_sid, t, _bond, _lv, chara_info)
 
         training += eff(tf.EFFECT_TRAINING)
+        kind, cmd, _r, _c = card_meta(sid)
+        for t in (tf.EFFECT_TRAINING_IF_NOT_PREFERRED, tf.EFFECT_TRAINING_IF_FANS_GAINED,
+                  tf.EFFECT_TRAINING_IF_MAX_ENERGY, tf.EFFECT_TRAINING_IF_DECK_BOND_SUM,
+                  tf.EFFECT_TRAINING_IF_CARDS_IN_FACILITY, tf.EFFECT_TRAINING_IF_FACILITY_LEVEL,
+                  tf.EFFECT_TRAINING_IF_CURRENT_ENERGY):
+            training += tf._unique_conditional_training_bonus(
+                sid, t, lv, not_preferred=not (kind == 1 and cmd == base_cmd), bond=bond, **situation)
         mood_up += eff(tf.EFFECT_MOOD)
         for tt in bonus:
             etype = tf.EFFECT_SKILL_POINT if tt == TARGET_SP else tf.EFFECT_STAT_BONUS_BASE + tt - 1
@@ -219,14 +240,12 @@ def home_raw(chara_info: dict, command_id: int, level: int, partners,
         deck_stats, deck_sp = tf.deck_type_stat_bonus(sid, bond, list(deck(chara_info).values()), lv)
         for tt in bonus:
             bonus[tt] += deck_sp if tt == TARGET_SP else deck_stats[tt - 1]
-        kind, cmd, _r, _c = card_meta(sid)
         rainbow = (friend_fn(sid, kind, cmd, bond) if friend_fn is not None
                    else kind == 1 and cmd == base_cmd and bond >= FRIENDSHIP_BOND)
         if rainbow:
             # a unique friendship bonus multiplies the base one (20062: 1.2 × 1.1)
             friendship *= ((1 + card_effect(sid, tf.EFFECT_FRIENDSHIP, lv) / 100)
                            * (1 + unique_effect(sid, tf.EFFECT_FRIENDSHIP, bond, lv, chara_info) / 100))
-    bodies = len(cards) + npc_bodies(partners)
     motivation = int(chara_info.get("motivation") or 3)
     mood = 1 + MOOD.get(motivation, 0) * (1 + mood_up / 100) / 100
     talents = growth(chara_info.get("card_id"))
@@ -237,6 +256,8 @@ def home_raw(chara_info: dict, command_id: int, level: int, partners,
         grow = 1 + talents[tt - 1] / 100 if tt <= 5 else 1.0
         out[tt] = ((value + bonus[tt]) * friendship * mood * (1 + training / 100)
                    * (1 + 0.05 * bodies) * grow)
+    if SLOW_METABOLISM in (chara_info.get("chara_effect_id_array") or ()):
+        out.pop(1, None)      # no speed from training, on any facility (official Global)
     return out
 
 

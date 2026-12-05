@@ -11,6 +11,18 @@
   one level-up banner for every facility that rose, the appraisal and ending
   events with their own ids and timing, the race field already in the reply that
   announces a Grand Masters race, no race command on turns 73-77.
+- Grand Masters training numbers match the official server on eight recorded
+  careers (3255 commands: gains, fragment bonus and failure rate): Light Hello's
+  energy discount, the energy refund of a wisdom capped by the energy missing,
+  group cards rainbowing under Pure Passion, the knowledge goddess chosen
+  between the last two fragments only.
+- Training, every scenario: the cards whose bonus depends on fans, energy, bond
+  total, cards in the facility or facility level now apply it, Slow Metabolism
+  takes its point of Speed, and "speed skills owned" counts by skill icon.
+- Skill evolution (Global has it since Grand Masters): the conditions and their
+  progress show in every career, in any scenario, and the evolutions picked on
+  the spark screen replace the gold skills on the veteran. Eleven conditions
+  that name a career event the game titles differently count as met.
 - Career: an event that follows a race's result is sent with the race-result
   timing (3), as the official server does, in every scenario.
 - Game setup: a clean install (no Hachimi yet) is recognised by the game's .exe,

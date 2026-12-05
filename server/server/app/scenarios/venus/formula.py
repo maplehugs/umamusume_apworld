@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 
+from ... import region
 from ... import training_formula as tf
 from ..ramen import formula as RF
 from . import master as M
@@ -75,7 +76,8 @@ def friend_fn(chara_info: dict, command_id: int, all_friend: bool = False):
             return True
         if kind == 1:
             return cmd == base and bond >= FRIENDSHIP_BOND
-        return kind == GROUP_TYPE and passion and bond >= FRIENDSHIP_BOND
+        # Official Global: she rainbows on Pure Passion alone (x1.2 at bond 43).
+        return kind == GROUP_TYPE and passion and (bond >= FRIENDSHIP_BOND or region.CURRENT_REGION.get() == "global")
     return fn
 
 
@@ -134,6 +136,16 @@ def energy(chara_info: dict, command_id: int, level: int, partners, card_levels=
         mult = 1.0
         for f in energy_down_factors(chara_info, partners, card_levels):
             mult *= f
+        # Light Hello's 113: 30% off when another card's friendship training
+        # triggers in her facility, in the same product (official Global: level 3
+        # speed 21 x 0.9 x 0.7 = 13, not floor(18.9) x 0.7 = 12; alone under
+        # Byerley's wisdom she gets nothing).
+        fn = friend_fn(chara_info, command_id, all_friend)
+        cards = RF.facility_cards(chara_info, partners)
+        if any(RF.card_meta(sid)[0] != 2 and fn(sid, *RF.card_meta(sid)[:2], bond) for sid, bond in cards):
+            pct = sum(tf.friendship_energy_down(sid, int((card_levels or {}).get(sid) or RF.max_level(sid)))
+                      for sid, _b in cards)
+            mult *= max(0.0, 1 - pct / 100)
         return -int(math.floor(-base * mult + 1e-9))
     # Wit gives energy, plus each friendship card's wit recovery (type 31) --
     # with GM's friendship test, so the group card adds its own under Pure
@@ -189,6 +201,9 @@ def bonus_params(chara_info: dict, command_id: int, level: int, partners, card_l
         cost = energy(chara_info, command_id, level, partners, card_levels, level6, all_friend)
         if cost < 0:
             refund = int(math.ceil(-cost * energy_down / 100 - 1e-9))
+            # A cost past the energy left eats the refund first (official Global:
+            # energy 21, cost 23 shows 2 of its 4; cost 25 shows none).
+            refund -= max(0, -cost - int(chara_info.get("vital") or 0))
             if refund > 0:
                 out.append({"target_type": TARGET_ENERGY, "value": refund})
     return out

@@ -485,7 +485,20 @@ REQUEST_GUARDS: list = []
 
 def handle_decoded(endpoint_path: str, payload: dict, presented_sid: bytes | None) -> dict:
     """The shared game-logic core: decoded request in, patched response dict
-    out."""
+    out. On Global, skill evolution rides every career request here (JP wraps
+    its own calls in app/jp/server.py)."""
+    from . import region
+    if region.CURRENT_REGION.get() != "global":
+        return _handle_decoded(endpoint_path, payload, presented_sid)
+    from . import skill_upgrade
+    endpoint = endpoint_path.strip("/").removeprefix("umamusume/")
+    noted = skill_upgrade.before(endpoint, payload)
+    resp = _handle_decoded(endpoint_path, payload, presented_sid)
+    skill_upgrade.after(endpoint, payload, resp, noted)
+    return resp
+
+
+def _handle_decoded(endpoint_path: str, payload: dict, presented_sid: bytes | None) -> dict:
     endpoint = endpoint_path.strip("/")
     if endpoint.startswith("umamusume/"):
         # The real client's BASE_URL includes a "/umamusume/" prefix

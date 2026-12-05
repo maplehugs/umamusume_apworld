@@ -572,6 +572,10 @@ EFFECT_SHARED_NEXT_TURN = 122
 # 116's skill categories -> the skill_data ability_type that defines them
 # (27 target speed, 31 acceleration, 9 HP recovery), self-targeted and positive.
 _SKILL_CATEGORY_ABILITY = {1: 27, 2: 31, 3: 9}
+# ...and the skill's icon family (icon_id // 10): the card's text counts "speed
+# skills", which is the icon. Official Global, 30134: 202552 (current speed 22 +
+# recovery, speed icon 20011) counted as a speed skill.
+_SKILL_CATEGORY_ICON = {2001: 1, 2004: 2, 2002: 3}
 
 _EFFECT_LEVEL_COLUMNS = [
     (0, "init"), (5, "limit_lv5"), (10, "limit_lv10"), (15, "limit_lv15"),
@@ -701,6 +705,9 @@ def skill_categories(skill_id) -> frozenset:
             if (ability and (row.get(f"float_ability_value_{i}_{j}") or 0) > 0
                     and row.get(f"target_type_{i}_{j}") == 1):
                 found.update(c for c, a in _SKILL_CATEGORY_ABILITY.items() if a == ability)
+    icon = _SKILL_CATEGORY_ICON.get(int(row.get("icon_id") or 0) // 10)
+    if icon:
+        found.add(icon)
     return frozenset(found)
 
 

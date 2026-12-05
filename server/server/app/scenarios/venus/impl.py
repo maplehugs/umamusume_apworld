@@ -228,16 +228,17 @@ def _fuse(full_state: dict, st: dict, target: int) -> None:
         if a == b:
             goddess = a
         else:
-            # the colour most of the eight fragments carry; a tie is a coin
+            # one of the two crystals' goddesses: the one more of the eight
+            # fragments carry, a tie is a coin (official Global, 66 wisdoms: with
+            # 4 Darley fragments and Godolphin + Byerley crystals it was Byerley).
             count: dict = {}
             for n in M.FRAGMENT_SLOTS:
                 s = slot(st, n)
                 if s:
                     g = M.goddess_of(s[0])
                     count[g] = count.get(g, 0) + 1
-            best = max(count.values(), default=0)
-            tied = sorted(g for g, c in count.items() if c == best)
-            goddess = tied[0] if len(tied) == 1 else rng.choice(tied)
+            ca, cb = count.get(a, 0), count.get(b, 0)
+            goddess = rng.choice(sorted((a, b))) if ca == cb else (a if ca > cb else b)
         st["slots"][str(target)] = [goddess, 0]
         return
     goddess = M.goddess_of(left[0])
