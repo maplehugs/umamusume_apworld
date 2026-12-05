@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.18.0 (unreleased)
+## 0.18.0
 - New scenario: Grand Masters. `Scenario: Grand Masters` item, "Finish a Grand
   Masters career", its five rank checks and, with `g1_per_scenario`, its 34 G1
   checks; `starting_scenario: grand_masters`. Needs a seed made with the 0.18.0
