@@ -187,11 +187,16 @@ class _Session:
                 st = archipelago.ap_state(full_state)
                 st["slot_data"] = p.get("slot_data") or {}
                 st["locations"] = every  # this seed's checks, for the tracker
-                archipelago.apply_starters(full_state)
+                starters_changed = archipelago.apply_starters(full_state)
                 pending = sorted(set(st["checked"]) - room_checked)
                 # Checks the room already has (a collect, a /send_location) show as done too.
                 st["checked"] = sorted(set(st["checked"]) | room_checked)
                 goal = st["goal_done"]
+            if starters_changed:
+                # The running game still shows a fresh account's five until it
+                # logs in again (Discord 2026-12-13: a career started on them,
+                # then they were "lost" at the next restart).
+                archipelago.touch_account()
             self.connected = True
             _status("connected", f"{self.slot} @ {self.host} (viewer {self.vid})")
             log.info("archipelago: connected as %s to %s", self.slot, self.host)
@@ -257,9 +262,11 @@ class _Session:
         for i, item in enumerate(p.get("items") or (), start=idx):
             sender = self.players.get(item.get("player"), "")
             if i >= st["next_index"]:  # a reconnect replays from 0: apply once
-                archipelago.apply_item(full_state, item["item"], sender)
+                # The plugin's re-login is the game's "It's a new day" reload:
+                # only for an item the client cannot see without it.
+                if archipelago.apply_item(full_state, item["item"], sender):
+                    archipelago.touch_account()
                 st["next_index"] = i + 1
-                archipelago.touch_account()
             if i >= len(received):  # the log (re)fills from the replay too
                 received.append({
                     "item": archipelago.item_name(item["item"]),

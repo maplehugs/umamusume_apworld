@@ -1,5 +1,77 @@
 # Changelog
 
+## 0.18.2
+Server only. Fixes from a full run's bug list (thanks WgGrizzy):
+- Trackblazer: the Twinkle Star Climax froze on its second race. The result
+  of a Climax race told the game it was already back at training.
+- Career: the Races button is off on the finale's in-between turns (73, 75,
+  77) as on the official server; a finals race could be entered out of turn.
+- Career: pressing Effects on "Yeehaw! Party Tonight" (and four other cards'
+  events) showed a blank panel and could lock the run: the event hinted a skill
+  Global does not have. A career saved with that hint is cleaned on load.
+- Archipelago: the seed's starting trainees show up as soon as the server
+  connects; the game kept a new account's five until its next restart.
+- Setup: master.mdb is also looked for under AppData\LocalLow\Cygames\Umamusume.
+- Career: buying a gold skill replaces its white one, and ◎ replaces ○, as on
+  the official server. Both used to stay on the trainee.
+- Races: checked against every skill in the game data. Now working: 114th
+  Time's the Charm and Red-Hot Discipline! (duration that grows), Lyrical
+  Journey, Firelight and Luck Runs My Way (effect that scales), Catch 'Em Off
+  Guard / Oppression (triggered by a rival's recovery skill), the Grand Masters
+  Wisdom/Blessing skills (+1% per skill learned, up to 20%), the event skills
+  tied to a rival in the field, and skills that re-trigger up to three times.
+  Still not right: Certain Victory's "not passed for a while" trigger and the
+  second part of Engines LIT!.
+- Career races: the trainee's wins and fans reach the race, so the skills that
+  scale with them stop running at their lowest step.
+- Career: a parent in an alternate outfit passes down its own unique skill; a
+  hint for a skill Global does not have yet (five cards gave one) is skipped.
+- Training numbers checked against official careers. URA Finale and Unity Cup
+  previews matched 608 of 1276, now 1273 of 1273 (mood was read one step high,
+  cards at max level, scouted teammates not counted); Grand Live 50,833 of
+  122,011, now 121,968 of 121,987, with the songs' bonus on its own line as the
+  game shows it. Trackblazer uses the same line.
+- Career races: fans grow with the winning margin (up to 9%) and when the
+  trainee's unique fires; Hot Topic no longer multiplies them; a reward that
+  crosses 1200 halves only the part above it.
+- Bond: Charming and Hot Topic add their +2 in trainings, events and
+  appraisals.
+- Grand Live: token values and colours, lesson sizes, concert results, stats
+  and fans, 2nd-5th place and goal race rewards, reporter coverage and "New
+  Supporters!" follow the official careers.
+- Unity Cup: team bonus past 1200 and its energy are shown and paid as on the
+  official server.
+- Trackblazer: Rival Races show up on normal turns (they never did) and pay a
+  hint or +5 to two stats; not winning the Climax gives "The Dream Goes On";
+  race offers in the shop last 3 turns; 5 copies per item at most; a weaker
+  item is not wasted while a stronger one is active.
+- Trackblazer: the shop goes on sale (10% or 20% off the regular stock of a
+  window) from the fifth shop on, at the rate seen in real careers.
+- Events: Master Trainer, Looking Good, "A Dream? A Spell? Or a Revelation?"
+  and Lovely Racing Weather give their bonus as often as the official server
+  does instead of always; Muddy Heroes gives bond +5.
+- Transferring a veteran no longer un-completes missions she had earned.
+- Club: donating items pays Club Points. Receiving requested items, idle
+  career, transfer and veteran lists answer with the fields the official server
+  sends.
+- Career: an alternate outfit starts with its own unique skill (Festival Inari
+  One had the original's), and 1-2 star trainees get theirs at the right level.
+- Career: the fifth date of a pal card (Tazuna, Riko, Light Hello, Kiryuin SR)
+  plays; it used to end the turn with nothing at 4/5.
+- Career: the reply to an event carries `select_index`, which the Raffle Time
+  draw reads; the choice preview shows the rewards of scenario events that bring
+  their own choices (Light Hello's "Every Bit of Effort Counts").
+- URA Finale: the game is told Happy Meek's real duel level (it always saw 1 or
+  4), and the duel prediction marks were upside down.
+- Grand Live: "Closer Together" is the plain event below 16 songs and shows its
+  five rewards from 16; the year-end event teaches the normal Girls' Legend U
+  below 18 songs (the special one from 18) and pays its 50 SP.
+- Support cards: limit breaking with crystals to 2LB, 3LB or MLB failed with a
+  communication error (the request names the level to reach, not how many).
+- Team Trials: a team made by the tutorial crashed the next visit.
+- Archipelago: "It's a New Day" only after an item that needs the game to log in
+  again (cards, tickets, crystals, trainees, scenarios), not after every item.
+
 ## 0.18.1
 - APWorld: the cards released on Global since October are in the pool. Twelve
   SSR supports (30126-30137, Yamanin Zephyr to Progenitors and Guides) and ten

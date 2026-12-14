@@ -462,6 +462,9 @@ def handle_start(payload: dict) -> dict:
             "start_time": start_time,
             "end_time": end_time,
             "dress_id": 0,
+            # Real start (2026-11-12) repeats both lists inside progress_info.
+            "story_event_mission_list": [],
+            "story_event_chara_bonus_list": [],
         },
         "tp_info": dict(tp_state),
         "user_item_array": [],

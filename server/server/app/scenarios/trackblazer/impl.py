@@ -574,7 +574,7 @@ def climax_ranking(full_state: dict) -> int:
 # be flagged as a Rival Race when the trainee has BOTH the distance and the
 # surface aptitude at C or better. Winning gives a skill hint chosen from the
 # race's distance and the running style used -- explicitly NOT aptitude-based,
-# which is how Unity Cup's Spirit Bursts work -- plus +5 to two random stats,
+# which is how Unity Cup's Spirit Bursts work -- OR +5 to two random stats,
 # and raises the odds of new shop items appearing (see shop.offer_chance).
 RIVAL_FIRST_TURN = 15
 # MEASURED, no longer a knob. Over every real capture that carries a
@@ -649,13 +649,20 @@ def tick(full_state: dict, chara_info: dict) -> bool:
     return changed
 
 
-def _turn_race_programs(chara_info: dict, turn) -> list:
+def _turn_race_programs(chara_info: dict, turn, full_state: dict = None) -> list:
     """Every program the trainee can enter this turn -- the same list the client
     renders on the race screen. Deferred import for the same cycle reason as
-    _turn_race_program."""
+    _turn_race_program.
+
+    The career's race_history MUST go along: without it the builder takes the
+    debut for unwon and lists maiden races only (grade 800), so no graded
+    candidate ever existed and no Rival Race was flagged on any ordinary turn
+    (driven careers: 0 of turns 15-72)."""
     try:
         from ...handlers import single_mode_team as smt
-        rows = smt._build_race_condition_array(chara_info, turn) or []
+        history = (((full_state or {}).get(smt.STATE_KEY) or {}).get("data")
+                   or {}).get("race_history") or []
+        rows = smt._build_race_condition_array(chara_info, turn, history) or []
     except Exception:                                      # noqa: BLE001
         return []
     return [r.get("program_id") for r in rows if isinstance(r, dict) and r.get("program_id")]
@@ -676,7 +683,7 @@ def rival_for_turn(full_state: dict, chara_info: dict, turn, program_id=None) ->
     rival = st.get("rival") or {}
     if int(rival.get("turn") or 0) == turn:
         return list(rival.get("array") or [])
-    programs = _turn_race_programs(chara_info, turn)
+    programs = _turn_race_programs(chara_info, turn, full_state)
     if not programs and program_id:
         programs = [program_id]
     candidates = []
@@ -713,24 +720,46 @@ def is_rival_race(full_state: dict, program_id, turn) -> bool:
                for e in rival.get("array") or [])
 
 
-def rival_win_reward(full_state: dict, chara_info: dict, program_id) -> dict:
-    """+5 to two random stats and a skill hint drawn from the race's DISTANCE
-    and the running style used. Returns {'stats': [...], 'skill_id': int|None}
+# Winning a Rival Race pays ONE of the two, not both: uma.guide "gives a Skill
+# Hint or +5 to 2 random Stats", and the capture's three wins are +5 power +5
+# wiz / a hint alone / +5 stamina +5 power. Both used to be paid every win
+# (~20 wins a career). KNOB: the split itself is not published (capture 1 of 3).
+RIVAL_HINT_SHARE = 0.5
+
+_DISTANCE_TAG = {"proper_distance_short": 201, "proper_distance_mile": 202,
+                 "proper_distance_middle": 203, "proper_distance_long": 204}
+
+
+def _rival_hint_pool(full_state: dict, chara_info: dict, course) -> list:
+    """White skills tagged with the race's DISTANCE (skill_data.tag_id token
+    201-204) or the RUNNING STYLE used (101-104): GameTora "one random skill
+    hint, related to either the race distance or the strategy used". The old
+    filter (tag_id IN (401, 402)) matched nine single-tag skills unrelated to
+    either."""
+    want = {str(_DISTANCE_TAG[distance_field(course["distance"])])}
+    try:
+        from ...handlers import single_mode_team as smt
+        want.add(str(100 + int(smt._player_running_style(full_state, chara_info))))
+    except Exception:                                      # noqa: BLE001
+        pass
+    return [int(r["id"]) for r in master_data.query(
+        "SELECT id, tag_id FROM skill_data WHERE rarity=1 AND grade_value > 0 "
+        "AND disable_singlemode=0 ORDER BY id")
+        if want & set(str(r["tag_id"] or "").split("/"))]
+
+
+def rival_win_reward(full_state: dict, chara_info: dict, program_id, turn=0) -> dict:
+    """A skill hint drawn from the race's DISTANCE or the running style used,
+    OR +5 to two random stats. Returns {'stats': [...], 'skill_id': int|None}
     so the caller can apply it wherever it applies its other race rewards."""
-    rng = random.Random((int(program_id or 0) << 4) ^ 0x5A5A)
-    stats = rng.sample(list(STATS), RIVAL_WIN_STAT_COUNT)
+    from ... import career_events as _ce
+    rng = random.Random("tbrivalwin:%d:%d:%d" % (
+        _ce.career_salt(full_state), int(turn or 0), int(program_id or 0)))
     course = _program_course(program_id)
-    skill_id = None
-    if course is not None:
-        # skill_data.tag_id 402 is the course+distance bucket; the running-style
-        # half sits in 401. Both are "which condition does this skill trigger
-        # on", which is what MANT describes the hint as being picked from.
-        rows = master_data.query(
-            "SELECT id FROM skill_data WHERE tag_id IN (401, 402) AND rarity=1 "
-            "AND grade_value > 0 AND disable_singlemode=0 ORDER BY id")
-        if rows:
-            skill_id = int(rng.choice(rows)["id"])
-    return {"stats": stats, "skill_id": skill_id}
+    pool = _rival_hint_pool(full_state, chara_info, course) if course is not None else []
+    if pool and rng.random() < RIVAL_HINT_SHARE:
+        return {"stats": [], "skill_id": rng.choice(pool)}
+    return {"stats": rng.sample(list(STATS), RIVAL_WIN_STAT_COUNT), "skill_id": None}
 
 
 # ============================================================== the wire ====
@@ -765,7 +794,10 @@ def build_free_data_set(full_state: dict, chara_info: dict,
                                 key=lambda kv: int(kv[0])) if int(v) > 0]
     return {
         "shop_id": int(st.get("shop_id") or 0),
-        "sale_value": 0,
+        # The window's discount as a percentage (10/20, shop.refresh). The
+        # capture summary kept no sale_value, so the encoding is inferred: the
+        # client shows it as text (DialogSingleModeScenarioFreeShopUpdate._saleValueText).
+        "sale_value": int(st.get("sale_value") or 0),
         "win_points": int(st.get("win_points") or 0),
         "prev_win_points": int(st.get("prev_win_points") or 0),
         "gained_coin_num": gained,
@@ -843,7 +875,11 @@ def attach(response: dict, full_state: dict, chara_info: dict,
     # served playing_state has to hold too, or the client is told "back to
     # normal training" on a turn it hasn't reached yet -- see held_turn.
     climax = state(full_state).get("climax") or {}
-    if "pending_ranking" in climax:
+    # Only from race_out on: race_end is the result screen and stays 4, as on
+    # every other race (official race_end 4 / race_out 5, 24/24 finals legs).
+    # Forcing 5 there told the client the race was over before its result,
+    # and let the leg be entered twice (Discord 2026-12-11, leg 2 freeze).
+    if "pending_ranking" in climax and not (endpoint or "").endswith("race_end"):
         chara_info["playing_state"] = 5
         data["chara_info"] = chara_info
     return response

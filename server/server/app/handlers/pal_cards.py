@@ -63,7 +63,7 @@ GROUP_TYPE = 3
 # Suffix roles. Pal and group cards number their stories differently.
 PAL_FIRST, PAL_RANDOM, PAL_UNLOCK = 2, 3, 4
 PAL_CHAIN = range(5, 9)           # +5..+8, one per outing (show_progress_1 1..4;
-                                  # the New Year +11 is the gauge's 5th step)
+                                  # the 5th is the card's own story, _pal_chain)
 PAL_FINALE = 11
 # The T78 sendoff: +9 when every date was walked, +10 when not. Never a date --
 # in 60+ JP careers they only ever play at the career's last turn (78, L'Arc
@@ -500,6 +500,23 @@ def member_chain(card_id: int, member: int) -> tuple:
                                      base + GROUP_FINALE.stop - 1))])
 
 
+@functools.lru_cache(maxsize=64)
+def _pal_chain(card_id: int) -> tuple:
+    """An old-kit pal card's dates: the chara band's +5..+8, then the card's
+    OWN 5th date -- the card-band story master marks show_progress 5/5
+    (830052001 'At Rainbow Cove', 830021001, 830036001, 820021001). Official
+    Global careers 420/433: the outing at story_step 4 serves 830052001
+    (event 21060) and its ack makes story_step 5. R cards have no such row."""
+    base = story_base(card_id)
+    chain = [base + s for s in PAL_CHAIN if s in _existing_suffixes(card_id)]
+    card_base = 800000000 + card_id * 1000
+    chain += [int(r["story_id"]) for r in master_data.query(
+        "SELECT DISTINCT story_id FROM single_mode_story_data WHERE "
+        "show_progress_1=5 AND show_progress_2=5 AND story_id BETWEEN ? AND ?",
+        (card_base, card_base + 999))]
+    return tuple(chain)
+
+
 def outing_story(card_id: int, partner_chara: int, step: int) -> int | None:
     """The story for going out with `partner_chara`. A pal card walks its own
     chain in order (step = how many outings with them already done); a group
@@ -507,8 +524,7 @@ def outing_story(card_id: int, partner_chara: int, step: int) -> int | None:
     if _link_chain(card_id):
         chain = list(_link_chain(card_id))
     elif is_pal(card_id):
-        chain = [story_base(card_id) + s for s in PAL_CHAIN
-                 if s in _existing_suffixes(card_id)]
+        chain = list(_pal_chain(card_id))
     else:
         chain = member_chain(card_id, partner_chara)
     return chain[step] if step < len(chain) else None
@@ -521,7 +537,7 @@ def outing_chain_len(card_id: int, partner_chara: int | None = None) -> int:
     if _link_chain(card_id):
         return len(_link_chain(card_id))
     if is_pal(card_id):
-        return len([s for s in PAL_CHAIN if s in _existing_suffixes(card_id)])
+        return len(_pal_chain(card_id))
     if partner_chara is not None:
         return len(member_chain(card_id, partner_chara))
     return sum(len(member_chain(card_id, m)) for m in group_members(card_id))

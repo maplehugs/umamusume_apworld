@@ -30,6 +30,8 @@ impl Modifiers {
         }
         self.entries.retain(|m|!(m.index==index && m.once));value
     }
+    /// SkillAbility.AddAbilityTime (0x35c8ea0): extends this owner's separately timed modifiers.
+    pub fn extend(&mut self,owner:u64,extra:f32) {for m in &mut self.entries {if m.owner==owner && let Some(left)=&mut m.remaining {*left+=extra;}}}
     pub fn stop(&mut self,owner:u64) {self.entries.retain(|m|m.owner!=owner || m.remaining.is_some());}
     pub fn has(&self,index:usize)->bool {self.entries.iter().any(|m|m.index==index)}
 }

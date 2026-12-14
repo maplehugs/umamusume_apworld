@@ -603,6 +603,12 @@ def _genuine_roster(viewer_id, full_state: dict | None = None) -> list:
         roster = full_state.get(trained_chara.ROSTER_KEY)
     if roster is None:
         roster = trained_chara._get_or_seed_roster(viewer_id) or []
+    # Plus the careers since transferred away (archive_directory.retire):
+    # finishing a career is counted for good, as the real counters are.
+    from . import archive_directory
+    if full_state is None:
+        full_state = state_store.get_state(viewer_id) or {}
+    roster = list(roster) + list(full_state.get(archive_directory.RETIRED_KEY) or ())
     return [c for c in roster
            if trained_chara.PLAYER_CAREER_ID_BASE
               <= (c.get("trained_chara_id") or 0) < trained_chara.INJECT_ID_BASE]

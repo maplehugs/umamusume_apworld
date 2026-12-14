@@ -846,7 +846,7 @@ def handle_limit_break_item(payload: dict) -> dict:
 
     limit_break has two routes in one endpoint (burn dupes, or spend the one
     uncap item for that rarity, +1 each call). This one is the item route
-    made explicit: the client names WHICH item and HOW MANY uncaps to buy in
+    made explicit: the client names WHICH item and the uncap to END AT in
     a single call. The item is validated against support_card_limit_break for
     this card's rarity -- naming a different item id is refused rather than
     quietly charged, since that row is the only thing that makes an item an
@@ -871,7 +871,12 @@ def handle_limit_break_item(payload: dict) -> dict:
     if entry is None:
         return _refuse()
     lb = entry.get("limit_break_count") or 0
-    if lb + count > _MAX_LIMIT_BREAK:
+    # limit_break_count is the uncap the card ENDS at, not how many to buy:
+    # the client's confirm dialog captures only nextLimitBreakCount (dump.cs,
+    # DialogSupportCardLimitBreakItemConfirm), and read as a delta 1LB worked
+    # while 3LB/MLB (2+3, 3+4 > 4) were refused -- the live report.
+    steps = count - lb
+    if steps <= 0 or count > _MAX_LIMIT_BREAK:
         return _refuse()
 
     rarity = master_data.query_one(
@@ -886,11 +891,11 @@ def handle_limit_break_item(payload: dict) -> dict:
     if item_id is not None and item_id != row["item_id"]:
         return _refuse()        # not THIS card's uncap item
 
-    total = row["item_num"] * count
+    total = row["item_num"] * steps
     if shop._item_count(full_state, row["item_id"]) < total:
         return _refuse()
     remaining = shop._add_item(full_state, row["item_id"], -total)
-    entry["limit_break_count"] = lb + count
+    entry["limit_break_count"] = count
 
     state_store.save_state(viewer_id, full_state)
     return _ok({"support_card_data": copy.deepcopy(entry),

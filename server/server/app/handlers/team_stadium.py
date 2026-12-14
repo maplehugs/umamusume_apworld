@@ -45,9 +45,7 @@ def _refuse(code: int = ResultCode.PARAM_ERROR) -> dict:
 
 
 def _team_stadium_state(full_state: dict) -> dict:
-    st = full_state.get(TEAM_STADIUM_STATE_KEY)
-    if isinstance(st, dict):
-        return st
+    old = full_state.get(TEAM_STADIUM_STATE_KEY)
     st = {
         "team_data_array": [],
         "team_class": 1, "best_team_class": 1,
@@ -62,6 +60,12 @@ def _team_stadium_state(full_state: dict) -> dict:
         "current_match": None,   # in-progress match: opponent + frame orders +
                                   # round results, cleared by all_race_end
     }
+    if isinstance(old, dict):
+        # tutorial/team_edit creates this block with the line-up alone, and
+        # team_stadium/index then raised KeyError 'team_class' (reproduced).
+        for key, value in st.items():
+            old.setdefault(key, value)
+        return old
     full_state[TEAM_STADIUM_STATE_KEY] = st
     return st
 

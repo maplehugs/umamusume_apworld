@@ -191,7 +191,8 @@ def command_info(full_state: dict, chara_info: dict, home_commands):
             "guide_event_partner_array": guide,
             "soul_event_partner_array": soul,
             "sp_soul_event_partner_array": sp_soul,
-            "params_inc_dec_info_array": _bonus_params(cmd, taking, entry),
+            "params_inc_dec_info_array": _shown_params(
+                full_state, chara_info, cmd, entry, _bonus_params(cmd, taking, entry)),
         })
         # ONLY the participants are banked. A teammate who is merely standing
         # here banks no growth and no gauge -- which is exactly why her
@@ -356,6 +357,37 @@ def _bonus_params(command_id: int, here: list, entry) -> list:
     if energy:
         params.append({"target_type": TARGET_TYPE_ENERGY, "value": energy})
     return params
+
+
+def _shown_params(full_state: dict, chara_info: dict, command_id: int, entry, params: list) -> list:
+    """The bonus as the real server displays (and pays) it. A stat past 1200
+    is halved on its own, next to the home gain (ramen.formula._shown_bonus),
+    and the wit burst's energy is clipped to the room the home recovery
+    leaves. capture_06d26c: 430/430 with both, 414 raw (speed 46 at 1200+
+    shows 37/32, wit 16 over the line shows 8; energy 10 shows 7 at 88 + 5,
+    5 shows nothing at 96 + 9 or at 100)."""
+    if not params or not entry:
+        return params
+    from ...handlers import single_mode_team as smt
+    from ..ramen import formula as RF
+    from ..ura import formula as ura_formula
+    line = ura_formula.home_line(
+        chara_info, command_id, entry.get("level"), entry.get("training_partner_array"),
+        smt._support_card_levels(full_state), smt._pure_passion_cards(chara_info),
+        smt._friendship_stacks(full_state))
+    home_energy = sum(int(p.get("value") or 0) for p in entry.get("params_inc_dec_info_array") or ()
+                      if p.get("target_type") == TARGET_TYPE_ENERGY)
+    out = []
+    for p in params:
+        tt, value = int(p["target_type"]), int(p["value"])
+        if tt <= 5:
+            value = RF._shown_bonus(chara_info, tt, int(line.get(tt, 0)), value)
+        elif tt == TARGET_TYPE_ENERGY:
+            value = min(value, int(chara_info.get("max_vital") or 100)
+                        - int(chara_info.get("vital") or 0) - home_energy)
+        if value > 0:
+            out.append({"target_type": tt, "value": value})
+    return out
 
 
 def training_failure_override(full_state: dict, chara_info: dict, command_id,

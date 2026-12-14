@@ -367,6 +367,7 @@ def ask_mdb() -> Path:
     if ASSUME_YES:
         die("master.mdb not found: pass it with --mdb.")
     say("  Pick your master.mdb: it's in the game's data folder, ...\\Persistent\\master\\master.mdb")
+    say("  (or in C:\\Users\\<you>\\AppData\\LocalLow\\Cygames\\Umamusume\\master)")
     say("  (start the game once first if it never downloaded its data).")
     path = ""
     try:
@@ -421,7 +422,14 @@ def setup_game(region: str, info: dict) -> None:
             say("  Hachimi isn't installed yet: when the panel opens, go to Archipelago > Game setup and press Fix.")
     else:
         say(f"  {info['install']} not found in any Steam library (--game-dir sets the folder with the .exe).")
-    mdb = choose_mdb(region, game and game / info["data"] / "Persistent" / "master" / "master.mdb")
+    default = game and game / info["data"] / "Persistent" / "master" / "master.mdb"
+    if not (default and default.is_file()):
+        # Some installs keep the data under LocalLow instead of the game folder
+        # (Discord 2026-12-13: no Persistent folder at all, master.mdb was here).
+        low = Path.home() / "AppData" / "LocalLow" / "Cygames" / "Umamusume" / "master" / "master.mdb"
+        if low.is_file():
+            default = low
+    mdb = choose_mdb(region, default)
     os.environ["MASTER_MDB_PATH"] = str(mdb)
     if region == "jp" and not os.environ.get("UMA_EN_TEXT_MDB"):
         gl = find_game(REGIONS["global"]) if not os.environ.get("UMA_GAME_DIR") else None

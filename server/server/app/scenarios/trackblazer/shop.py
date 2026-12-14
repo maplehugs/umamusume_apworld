@@ -27,7 +27,7 @@ TWO INDEPENDENT SYSTEMS sharing one display:
 
     BASE STOCK     rolled once when a reset opens, lasts the whole 6-turn
                    window, `limit_turn == 0`, drawn from per-slot pools
-    LIMITED OFFERS appear the turn after a RACE, expire two turns later,
+    LIMITED OFFERS appear after a RACE, last the three turns after it,
                    `limit_turn > 0`, drawn from a different pool entirely
 
 They are different pools -- tested per reset and rejected at p ~ 0 for all
@@ -77,11 +77,14 @@ _MODEL_PATH = os.path.join(os.path.dirname(os.path.dirname(
 # master's limit_num 5 is the per-career cap on the ITEM, not the per-offer one.
 _LIMIT_BUY_COUNT = 1
 
-# A limited offer is visible on the turn it appears and the two after it: the
-# capture shows offers with limit_turn 73 and limit_turn 75 side by side in the
-# same lineup, which only works if limit_turn is the LAST valid turn and the
-# window is three turns wide.
-_LIMITED_LIFETIME = 2
+# limit_turn is the LAST valid turn and is the RACE's turn + 3: the offer is
+# buyable on the three turns after the race (uma.guide "Races can add
+# additional items to the shop, which last 3 Turns"). Capture
+# (trackblazer_shop_data.json): 34 offers first seen with limit_turn - turn = 3
+# (the response still on the race turn, e.g. the turn-72 race -> limit 75) and
+# 18 with 2 (first seen after the turn advanced); never more than 3. It was 2,
+# which sold them for two turns.
+_LIMITED_LIFETIME = 3
 
 # The chance a race produces a limited offer, by placement (TRACKBLAZER_SHOP.md
 # section 1): grade-independent, and a Debut never produces one.
@@ -107,6 +110,26 @@ _OFFER_COUNT_PLACED = {2: 72.5, 3: 25.2, 4: 2.3}
 # that resolves 7005/7006 or the Reporter's coverage. Published any earlier
 # (race_out), the diff at the event is empty and nothing is listed.
 PENDING_KEY = "pending_offers"
+
+# A whole window's BASE stock can be on sale; limited (race-added) offers never
+# are. trackblazer_shop_data.json, 13 six-turn windows: 4 on sale (resets 5 and
+# 9 at 20%, 7 and 8 at 10%), 0 of 6 in resets 1-4, 4 of 7 in resets 5-11; all
+# 34 base offers of those windows cost floor(price * (100 - pct) / 100) (15 ->
+# 13 at 10%), 0 of their 21 limited offers discounted. KNOB (13-window sample):
+# first reset that can be on sale, its chance, and the equally likely rates.
+_SALE_FIRST_SHOP = 5
+_SALE_CHANCE = 4 / 7
+_SALE_PCTS = (10, 20)
+
+
+def sale_price(price: int, pct: int) -> int:
+    return int(price) * (100 - int(pct)) // 100
+
+
+def _roll_sale(shop_id: int, rng: random.Random) -> int:
+    if shop_id < _SALE_FIRST_SHOP or rng.random() >= _SALE_CHANCE:
+        return 0
+    return rng.choice(_SALE_PCTS)
 
 _DURATIONAL = (11, 12, 13, 14)
 
@@ -227,6 +250,12 @@ def refresh(full_state: dict, turn: int) -> bool:
             rng = random.Random((shop_id << 16) ^ int(st.get("seed") or 0)
                                 ^ random.randrange(1 << 30))
             base = _roll_base_stock(st, shop_id, rng)
+            # Kept in the state: one rate for the whole window, same on reload.
+            st["sale_value"] = _roll_sale(shop_id, rng)
+            for o in base:
+                o["coin_num"] = sale_price(o["original_coin_num"], st["sale_value"])
+        else:
+            st["sale_value"] = 0
         st["offers"] = base + limited
     live = [o for o in (st.get("offers") or [])
             if not int(o.get("limit_turn") or 0) or int(o["limit_turn"]) >= turn]
@@ -296,13 +325,18 @@ def buy(full_state: dict, shop_item_id: int) -> bool:
             continue
         if int(offer.get("item_buy_num") or 0) >= int(offer.get("limit_buy_count") or 1):
             return False
+        # Hold cap: master limit_num (5 on every row) -- GameTora "You can't
+        # hold more than five copies of an item at once".
+        key = str(int(offer["item_id"]))
+        cap = (_catalogue().get(int(offer["item_id"])) or {}).get("limit") or 5
+        if int((st.get("items") or {}).get(key) or 0) >= cap:
+            return False
         if not impl.spend_coins(st, int(offer.get("coin_num") or 0)):
             return False
         offer["item_buy_num"] = int(offer.get("item_buy_num") or 0) + 1
         # A bought-out base offer STAYS in the lineup with its counter raised;
         # that is what makes any single snapshot inside a window a complete
         # observation of its base stock.
-        key = str(int(offer["item_id"]))
         items = st.setdefault("items", {})
         items[key] = int(items.get(key) or 0) + 1
         # LIFETIME PURCHASE COUNT for epithet 181 ("purchased at least 20 items
@@ -389,8 +423,12 @@ def _supersedes(st: dict, item_id: int, turn: int) -> None:
     """Drop any active effect this item's mutual-exclusion group outranks.
 
     effect_group + effect_priority is how master data says "only one megaphone
-    at a time": a stronger one replaces a weaker one rather than stacking, and a
-    weaker one used under a stronger one does nothing."""
+    at a time": a stronger one replaces a weaker one rather than stacking. An
+    item of the SAME or a lower grade cannot be used while the effect is
+    active (GameTora: "Multi-turn items can't be used while their effect is
+    active ... A lower-grade item can't be used while a higher-grade effect is
+    active"; single-turn ones once per turn) -- flagged `absorbed`, and use()
+    refuses it without consuming the item."""
     cat = _catalogue()
     mine = cat.get(int(item_id)) or {}
     group = mine.get("group") or 0
@@ -400,8 +438,8 @@ def _supersedes(st: dict, item_id: int, turn: int) -> None:
     for eff in st.get("effects") or []:
         other = cat.get(int(eff.get("item_id") or 0)) or {}
         if other.get("group") == group and int(eff.get("end_turn") or 0) >= turn:
-            if (other.get("priority") or 0) > (mine.get("priority") or 0):
-                # An active stronger item wins: this use is absorbed.
+            if (other.get("priority") or 0) >= (mine.get("priority") or 0):
+                # An active equal or stronger item wins: this use is refused.
                 st["absorbed"] = True
                 return
             continue                                     # weaker: superseded
@@ -421,14 +459,13 @@ def use(full_state: dict, chara_info: dict, career_data: dict,
     effects = _effects_of(item_id)
     if not effects:
         return False
-    items[key] = have - count
-    if items[key] <= 0:
-        items.pop(key, None)
+    used = 0
     for _ in range(count):
         st.pop("absorbed", None)
         _supersedes(st, item_id, turn)
         if st.pop("absorbed", None):
-            continue
+            break                                    # refused: not consumed
+        used += 1
         for eff in effects:
             kind = int(eff["effect_type"])
             if kind in _DURATIONAL:
@@ -447,7 +484,10 @@ def use(full_state: dict, chara_info: dict, career_data: dict,
                 st["next_use_id"] = int(st.get("next_use_id") or 1) + 1
             else:
                 _apply_instant(eff, chara_info, career_data, full_state)
-    return True
+    items[key] = have - used
+    if items[key] <= 0:
+        items.pop(key, None)
+    return used > 0
 
 
 # ------------------------------------------------------- active effects ----
@@ -506,3 +546,18 @@ def fan_bonus_pct(st: dict, turn: int) -> int:
     """Glow Sticks -- effect_value_1 40 is the fan bonus."""
     return sum(int(e.get("effect_value_2") or 0) for e in active_effects(st, turn)
                if int(e["effect_type"]) == 14 and int(e.get("effect_value_1") or 0) == 40)
+
+
+if __name__ == "__main__":      # python -m app.scenarios.trackblazer.shop
+    # every discounted price in the capture
+    for pct, pairs in ((10, ((15, 13), (40, 36), (50, 45), (55, 49), (75, 67), (150, 135))),
+                       (20, ((10, 8), (15, 12), (40, 32), (50, 40)))):
+        for full, cut in pairs:
+            assert sale_price(full, pct) == cut, (full, pct)
+    assert sale_price(55, 0) == 55
+    r = random.Random(1)
+    assert not any(_roll_sale(i, r) for i in range(1, _SALE_FIRST_SHOP) for _ in range(200))
+    rolls = [_roll_sale(_SALE_FIRST_SHOP, r) for _ in range(4000)]
+    assert set(rolls) == {0, *_SALE_PCTS}
+    assert abs(sum(1 for x in rolls if x) / 4000 - _SALE_CHANCE) < 0.04
+    print("ok")

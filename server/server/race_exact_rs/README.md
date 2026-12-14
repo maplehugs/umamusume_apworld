@@ -62,6 +62,21 @@ updates, temptation, downhill acceleration, last-spurt search, basic skills,
 frame recording and finish-time adjustment. The runtime never loads reference
 frames, events or results. It needs no native client execution.
 
+Skill mechanics added from `SKILL_SPEC.md` without replay evidence (Global only,
+each `=0` restores the previous "unsupported" report): `RX_TIME_DIFFTOP` (time
+usage 2), `RX_TIME_ORDERUP` (time usage 4 and additional activation type 1),
+`RX_USAGE11`, `RX_USAGE14`, `RX_USAGE19` (value usages), `RX_ADV_SKILL`
+(`is_other_character_activate_advantage_skill==9` and target type 23) and
+`RX_REMAIN_VIEWER` (`remain_distance_viewer_id`), `RX_ADDITIONAL2` (additional
+activation type 2, the type-3 calculator with its own cap), `RX_EXIST_CHARA`
+(`is_exist_chara_id` as an existence flag, so 300071-300101 fire) and
+`RX_BASHIN_EDGE` (`bashin_diff_infront`/`_behind` and `is_behind_in` are false
+for the leader/last runner instead of unsupported). `RX_USAGE2` (value usage 2, MultiplySkillNum) is
+`min(1 + 0.01 * owned skills, 1.2)`: the native arithmetic is not recovered, the
+numbers come from the community Race Mechanics document and GameTora. One rule
+whose native update is not recovered stays opt-in: `RX_OT_NOUP=1`
+(`overtake_target_no_order_up_time`).
+
 ## Server integration
 
 Global's shared simulation entry point uses `race_exact_rs` by default for all

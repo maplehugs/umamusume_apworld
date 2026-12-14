@@ -172,13 +172,16 @@ _CRYSTAL_ID = tables.MAIL["Rainbow Uncap Crystal"][0]
 _LEVELING_ITEMS = (110, 59)  # Support Pt and Monies (support_card/strengthen spends both)
 
 
-def apply_item(full_state: dict, item_id: int, sender: str = "") -> None:
-    """Apply one received item to full_state (the caller saves)."""
+def apply_item(full_state: dict, item_id: int, sender: str = "") -> bool:
+    """Apply one received item to full_state (the caller saves). True when the
+    client has to log in again to see it (mail, cards, scenarios, RP); False
+    for what only the server reads at the next career start (buffs, traps)."""
     from ..handlers import presents
 
     st = ap_state(full_state)
     name = item_name(item_id)
     note = f"Archipelago: {name}" + (f" from {sender}" if sender else "")
+    seen = True
     if item_id >= tables.SUPPORT_ITEM_BASE:
         _give_support(full_state, st, item_id - tables.SUPPORT_ITEM_BASE, note)
     elif item_id in _TICKET_TYPE:
@@ -193,6 +196,7 @@ def apply_item(full_state: dict, item_id: int, sender: str = "") -> None:
         st["trainees"].append(item_id - tables.TRAINEE_ITEM_BASE)
     elif item_id in tables.TRAPS.values() or item_id in tables.BOONS.values():
         st["traps"].append(item_id)
+        seen = False
     elif item_id == tables.PROGRESSIVE["Trainee Awakening"]:
         st["have"][str(item_id)] = _count(st, item_id) + 1  # legend rungs (tables.LEGEND_NEEDS)
         _awaken(full_state, st)
@@ -206,7 +210,10 @@ def apply_item(full_state: dict, item_id: int, sender: str = "") -> None:
     else:  # scenarios and progressive buffs: counted, read where they apply
         st["have"][str(item_id)] = _count(st, item_id) + 1
         _raise_running_caps(full_state, name)
+        # load/index carries the scenario list and the RP pace; the rest is server-side
+        seen = item_id in tables.SCENARIO_ITEM or item_id == tables.PROGRESSIVE["Progressive RP Recovery"]
     log.info("archipelago: received %s", note)
+    return seen
 
 
 _TICKET_TYPE = {item_id: name[len("SSR Ticket ("):-1] for name, item_id in tables.SUPPORT_TICKETS.items()}

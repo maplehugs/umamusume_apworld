@@ -76,7 +76,10 @@ GRAND_LIVE_BEATS: dict = {
     65: [(202030, 400003409, 0, 6)],
     66: [(202031, 400003410, 0, 6)],
     67: [(202032, 400003411, 0, 6)],
-    69: [(202075, 400003428, 5, 6)],    # Closer Together -- the gold-skill choice
+    # Closer Together. `WIRE` 58 of 58 careers (traces 384-442, all under 16
+    # songs): 202033/400003427, choice_array [], no reward. The producer swaps
+    # in the 202075 choice variant at the song gate (CLOSER_TOGETHER_EVENT).
+    69: [(202033, 400003427, 0, 6)],
     71: [(202034, 400003413, 1, 6)],    # Our Song -- awards Girls' Legend U
     72: [(202100, 400003460, 1, 3)],    # The Grand Concert Begins!
 }
@@ -149,7 +152,8 @@ LINK_BONUS_AMOUNT = 10
 # same four as CLOSER_TOGETHER_CHOICES): Falcon, Tachyon, Bourbon, Suzuka.
 SCENARIO_LINK_CHARAS = frozenset({1046, 1032, 1026, 1002})
 AFTER_CONCERT_SP = 10
-AFTER_CONCERT_SP_EVENTS = frozenset({202025})
+# `WIRE` 60/60 official careers: 202025 pays nothing (it was +10 SP here).
+AFTER_CONCERT_SP_EVENTS = frozenset()
 
 
 def _deck_has_chara(chara_info, chara_id) -> bool:
@@ -194,6 +198,8 @@ TRAINING_PARTNERS_EVENT = 202035
 # 200501 "Lane Legerdemain" is rarity=2/gold with no white counterpart at all,
 # not the "white-only" skill this table originally assumed).
 CLOSER_TOGETHER_EVENT = 202075
+CLOSER_TOGETHER_STORY = 400003428
+CLOSER_TOGETHER_PLAIN_EVENT = 202033    # the choice-less variant below the gate
 CLOSER_TOGETHER_SONG_GATE = 16
 # choice_number -> (chara_id or None, gold_skill_id or None, white_skill_id)
 CLOSER_TOGETHER_CHOICES = {
@@ -241,6 +247,11 @@ def grand_live_beats(ctx: CE.Ctx) -> list:
     for event_id, story_id, n_choices, play_timing in GRAND_LIVE_BEATS.get(ctx.turn, ()):
         if play_timing == POST_LIVE_TIMING:
             continue          # live_start emits these -- see post_live_beats
+        choices = [CE.Choice(effects=[]) for _ in range(n_choices)]
+        if event_id == CLOSER_TOGETHER_PLAIN_EVENT and grand_live.countable_songs(
+                ctx.full_state) >= CLOSER_TOGETHER_SONG_GATE:
+            event_id, story_id = CLOSER_TOGETHER_EVENT, CLOSER_TOGETHER_STORY
+            choices = _closer_together_choices(ctx.chara_info)
         if not _story_playable(story_id):
             log.warning("grand live: story %s missing from master; skipping %s",
                         story_id, event_id)
@@ -261,7 +272,7 @@ def grand_live_beats(ctx: CE.Ctx) -> list:
             # alone: 12 is post-live (live_start emits it) and 1 is the
             # start/load tutorial beats, neither of which is a turn chain.
             timing_from_endpoint=play_timing in (3, 6),
-            choices=[CE.Choice(effects=[]) for _ in range(n_choices)],
+            choices=choices,
             # chara_id 0, NOT the trainee. Every 202xxx beat in the capture is
             # chara_id 0 -- they are scenario cutscenes, not character events,
             # and naming a character makes the client stage one in a scene that
@@ -524,42 +535,31 @@ def _resolve_grand_live_beat(full_state, chara_info, event, choice_number, **kw)
             result["supporters"] = joined
         return result
     elif event.event_id == GL_GIRLS_LEGEND_EVENT:
-        if grand_live.grant_free_song(full_state, grand_live.GIRLS_LEGEND_U_LIVE_ID,
-                                      chara_info=chara_info):
-            log.info("grand live: Girls' Legend U granted (not counted toward 18)")
-            return {"song": grand_live.GIRLS_LEGEND_U_LIVE_ID}
+        song = grand_live.girls_legend_u_id(full_state)
+        if grand_live.grant_free_song(full_state, song, chara_info=chara_info):
+            log.info("grand live: Girls' Legend U %s granted (not counted toward 18)", song)
+            return {"song": song}
     elif event.event_id == TRAINING_PARTNERS_EVENT:
         return _recruit_training_partners(full_state, chara_info)
-    elif event.event_id == CLOSER_TOGETHER_EVENT:
-        return _resolve_closer_together(full_state, chara_info, choice_number)
     return {}
 
 
-def _resolve_closer_together(full_state, chara_info, choice_number) -> dict:
-    """Turn 69's gold-skill choice -- see CLOSER_TOGETHER_CHOICES."""
-    if grand_live.countable_songs(full_state) < CLOSER_TOGETHER_SONG_GATE:
-        return {}
-    pick = CLOSER_TOGETHER_CHOICES.get(int(choice_number or 0))
-    if not pick:
-        return {}
-    linked_chara, gold_id, white_id = pick
-
-    is_linked = False
-    if linked_chara:
-        trainee = int(chara_info.get("card_id") or 0) // 100
-        is_linked = trainee == linked_chara or any(
-            grand_live.support_card_chara(c.get("support_card_id") or 0) == linked_chara
-            for c in chara_info.get("support_card_array") or ())
-
-    # gold_id wins when linked, or when it's the only variant this row has
-    # (white_id is None -- the "None" row's Lane Legerdemain).
-    skill_id = gold_id if (gold_id and (is_linked or white_id is None)) else white_id
-    if not skill_id:
-        return {}
-    rarity = grand_live.skill_rarity(skill_id)
-    grand_live.add_skill_tip(chara_info, skill_id, 1, rarity=rarity)
-    log.info("grand live: Closer Together granted skill %s (rarity %s)", skill_id, rarity)
-    return {"hint": skill_id}
+def _closer_together_choices(chara_info) -> list:
+    """The 202075 variant's choices -- see CLOSER_TOGETHER_CHOICES. Each carries
+    its hint as a choice effect, so get_choice_reward previews it and the one
+    applier grants it (it used to be granted by the resolver from empty
+    choices: blank buttons)."""
+    trainee = int((chara_info or {}).get("card_id") or 0) // 100
+    out = []
+    for _, (linked_chara, gold_id, white_id) in sorted(CLOSER_TOGETHER_CHOICES.items()):
+        is_linked = bool(linked_chara) and (
+            trainee == linked_chara or _deck_has_chara(chara_info, linked_chara))
+        # gold_id wins when linked, or when it's the only variant this row has
+        # (white_id is None -- the "None" row's Lane Legerdemain).
+        skill_id = gold_id if (gold_id and (is_linked or white_id is None)) else white_id
+        out.append(CE.Choice(effects=[
+            {"type": "skill_hint", "skill_id": skill_id, "value": "+1"}]))
+    return out
 
 
 def _recruit_training_partners(full_state, chara_info) -> dict:

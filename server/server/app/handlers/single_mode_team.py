@@ -2100,6 +2100,12 @@ def _prune_roster(viewer_id, response) -> None:
         return                      # an empty deck here means we can't tell; leave it
 
     def prune(container):
+        # ura_data_set.versus_level is the client's Happy Meek level (official
+        # captures: 1 at her unlock, 4 by turn 23). Nothing wrote it, so it was
+        # the seed's constant -- 1 on training replies, 4 on race_end/race_out
+        # -- and a won duel never showed.
+        if "versus_level" in container:
+            container["versus_level"] = _happy_meek_finals_level(full_state)
         arr = container.get("evaluation_info_array")
         if not isinstance(arr, list):
             return
@@ -2175,6 +2181,17 @@ def handle_load(payload: dict) -> dict:
         # calling start does not hard-fail.
         career_state = _seed_fresh_career(viewer_id, None)
         _force_seeded_scenario(viewer_id, career_state, _endpoint_scenario_id())
+    else:
+        # A hint for a skill this region's master lacks (five Global cards gave
+        # 202992 up to 0.18.1) blanked the client's skill/effect panels: drop it
+        # from a career saved by an older build.
+        ci = ((full_state.get(STATE_KEY) or {}).get("data") or {}).get("chara_info") or {}
+        tips = ci.get("skill_tips_array") or []
+        kept = [t for t in tips if master_data.query_one(
+            "SELECT 1 FROM skill_data WHERE group_id=? AND rarity=?", (t.get("group_id"), t.get("rarity")))]
+        if len(kept) != len(tips):
+            ci["skill_tips_array"] = kept
+            state_store.save_state(viewer_id, full_state)
 
     # Prefer the REAL URA single_mode/load capture (scenario_id 1, has
     # ura_data_set, no team_data_set) over single_mode_team/load -- that one is
@@ -4280,6 +4297,9 @@ def _post_race_amounts(chara_info: dict, program_id, bucket: str,
     override = scenarios.for_chara(chara_info).post_race_sp
     if override and bucket in override:
         sps = override[bucket]
+    by_rank = scenarios.for_chara(chara_info).post_race_solid_by_rank
+    if by_rank and bucket == "solid" and int(rank or 2) in by_rank:
+        stats, sps = by_rank[int(rank or 2)]
     stat = stats[col]
     if grade == _DEBUT_GRADE:
         r = int(rank) if rank else {"win": 1, "solid": 2, "defeat": 6}[bucket]
@@ -4503,6 +4523,10 @@ def _goal_race_reward(chara_info: dict, program_id, finals_round, rank) -> dict:
                     "stat_count": count}]
     if reward.get("sp"):
         effects.append({"type": "skill_points", "value": f"+{reward['sp']}"})
+    bond = 0 if finals_round else scenarios.for_chara(chara_info).goal_race_director_bond
+    if bond:
+        effects.append({"type": "npc_bond", "target_id": _DIRECTOR_TARGET,
+                        "value": f"+{bond}"})
     return {"choices": [{"effects": effects}]}
 
 
@@ -4535,12 +4559,17 @@ def _voluntary_race_event(full_state: dict, chara_info: dict, program_id, rank):
     reward directly rather than pointing the client at an absent asset."""
     chara = (chara_info.get("card_id") or 0) // 100
     unlocked = [list(x) for x in full_state.get(single_mode_events.UNLOCKED_NPCS_KEY, [])]
+    # (chance, win event id, loss event id, covers 2nd-5th) -- the scenario's
+    # own where the official server was measured.
+    cov = scenarios.for_chara(chara_info).reporter_coverage or (
+        _ETSUKO_COVERAGE_CHANCE, _ETSUKO_EVENT_ID, _ETSUKO_EVENT_ID, True)
     if ([_ETSUKO_TARGET, _ETSUKO_CHARA] in unlocked
-            and random.random() < _ETSUKO_COVERAGE_CHANCE):
+            and (cov[3] or _placement_bucket(rank) != "solid")
+            and random.random() < cov[0]):
         story_id, ev = _etsuko_coverage(chara_info, program_id, rank, full_state)
         if _story_exists(story_id):
             return (event_engine.career_event_entry(
-                ev, _ETSUKO_EVENT_ID, story_id, chara_id=_ETSUKO_CHARA,
+                ev, cov[1] if int(rank or 1) <= 1 else cov[2], story_id, chara_id=_ETSUKO_CHARA,
                 support_card_id=0, play_timing=3),
                 ev, event_engine.event_title(story_id))
     ev = _post_race_choices(chara_info, program_id, rank, full_state)
@@ -5651,6 +5680,12 @@ def _simulate_career_race(chara_info: dict, viewer_id, race_instance_id: int,
     can't be resolved or no mob candidates are available."""
     try:
         player = _career_player_race_chara(chara_info, viewer_id, running_style)
+        # `WIRE` 1653 official career races: the trainee's horse carries the
+        # career's wins so far and its fans. Skills scale on both (value usage
+        # 10 and 12); without them they ran at their lowest step.
+        history = (((state_store.get_state(viewer_id) or {}).get(STATE_KEY) or {}).get("data") or {}).get("race_history") or []
+        player["wins"] = player["single_mode_win_count"] = sum(1 for h in history if h.get("result_rank") == 1)
+        player["fan_count"] = int(chara_info.get("fans") or 0)
         conditions.apply_race_buffs(player, program_id)
         scenario = scenarios.for_chara(chara_info)
         scenario.race_player(viewer_id, chara_info, player, program_id)
@@ -5800,6 +5835,7 @@ def _simulate_career_race(chara_info: dict, viewer_id, race_instance_id: int,
                 (sim_results[0].get("finishTimeDisplay")
                  or sim_results[0].get("finishTimeRaw") or 0.0) * 10000)),
             "player_popularity": popularity_by_index[0],
+            "player_fan_bonus": _race_fan_bonus_parts(sim_results, result.get("skill_events")),
             "rival_finish_orders": rival_finish_orders,
             "meek_finish_order": meek_order,
             # the whole point of her being here: did the player beat her?
@@ -6045,6 +6081,7 @@ def _resolve_and_enter_race(payload: dict) -> dict:
         # For the secret-event conditions (see _secret_context). Absent when no
         # simulation ran, which those conditions read as 'cannot tell'.
         "player_popularity": (sim or {}).get("player_popularity"),
+        "player_fan_bonus": (sim or {}).get("player_fan_bonus"),
         "rival_finish_orders": (sim or {}).get("rival_finish_orders"),
         # How the race was run (see _simulate_career_race). None when no
         # simulation ran, which every reader treats as "cannot tell".
@@ -6190,6 +6227,7 @@ def handle_change_running_style(payload: dict) -> dict:
                 ctx["player_finish_order"] = sim["player_finish_order"]
                 ctx["player_finish_time"] = sim.get("player_finish_time")
                 ctx["player_popularity"] = sim.get("player_popularity")
+                ctx["player_fan_bonus"] = sim.get("player_fan_bonus")
                 ctx["rival_finish_orders"] = sim.get("rival_finish_orders")
                 ctx["beat_happy_meek"] = sim.get("beat_happy_meek", False)
             else:
@@ -7006,12 +7044,31 @@ def handle_ura_check_event(payload: dict) -> dict:
     and returns each apply their own payouts."""
     viewer_id = payload.get("viewer_id")
     before = _failure_inputs(viewer_id)
+    shown = _shown_branches(viewer_id, payload.get("event_id"))
     response = _handle_ura_check_event(payload)
+    # The reply names the story branch the acked event resolved to: official
+    # check_event always carries a top-level select_index -- the served one for
+    # a single-choice event (6439/6439; Raffle Time!'s 1..5 is the drawn
+    # prize, which the client needs to play the draw) and 1 for a choice-less
+    # one (2190/2190). Multi-choice replies follow a rule not pinned yet.
+    data = (response or {}).get("data")
+    if shown is not None and len(shown) <= 1 and isinstance(data, dict):
+        data.setdefault("select_index", shown[0] if shown else 1)
     try:
         _refresh_failure_after_event(viewer_id, before, response)
     except Exception:
         log.exception("failure-rate refresh after check_event failed; skipping")
     return response
+
+
+def _shown_branches(viewer_id, event_id):
+    """select_index per choice of the on-screen entry for this event, or None
+    when it is not the one on screen."""
+    for entry in (state_store.get_state(viewer_id) or {}).get(DISPLAY_EVENT_KEY) or ():
+        if isinstance(entry, dict) and entry.get("event_id") == event_id:
+            return [c.get("select_index") or 1 for c in
+                    (entry.get("event_contents_info") or {}).get("choice_array") or ()]
+    return None
 
 
 def _refresh_failure_after_event(viewer_id, before, response) -> None:
@@ -7173,6 +7230,16 @@ def handle_get_choice_reward(payload: dict) -> dict:
     # The event the client is asking about is whatever is queued under this
     # event_id right now, so take its story_id from the queue and resolve the
     # same event data the commit path uses. Preview only -- applies nothing.
+    #
+    # A pipeline event that carries its OWN choices (Grand Live's 202055
+    # 'Every Bit of Effort Counts') previews those -- they are what
+    # career_events.resolve pays. Official: [{1: energy +10}, {2: guts +10}].
+    queued = career_events.find(full_state, event_id)
+    if queued is not None and any(c.effects for c in queued.choices):
+        return {"response_code": 1,
+                "data_headers": {"result_code": 1, "notifications": {}},
+                "data": {"choice_reward_array": event_engine.choice_reward_array(
+                    queued.engine_event(), career_ci)}}
     story_id = _pending_event_story(full_state, event_id)
     if story_id:
         career = full_state.get(STATE_KEY) or {}
@@ -7264,6 +7331,25 @@ def _skill_purchase_cost(skill_id, tips_by_key: dict, conditions=()) -> int:
     return base * (100 - pct) // 100
 
 
+def _drop_outranked_skills(skills: list, bought) -> None:
+    """A bought skill replaces the lesser ones of its group: the gold takes the
+    white's place, ◎ takes ○'s. `WIRE` Global trace 390: buying 201131 with
+    201132 owned leaves skill_array without 201132. Negative skills (grade
+    value below zero) are not something a purchase removes."""
+    rows = {}
+    for sid in {s.get("skill_id") for s in skills}:
+        r = master_data.query_one("SELECT group_id, rarity, grade_value FROM skill_data WHERE id=?", (sid,))
+        if r:
+            rows[sid] = (r["group_id"], (r["rarity"], r["grade_value"]))
+    for sid in bought:
+        if sid not in rows:
+            continue
+        group, rank = rows[sid]
+        skills[:] = [s for s in skills
+                     if not (s.get("skill_id") in rows and rows[s["skill_id"]][0] == group
+                             and 0 <= rows[s["skill_id"]][1][1] and rows[s["skill_id"]][1] < rank)]
+
+
 def handle_gain_skills(payload: dict) -> dict:
     """single_mode/gain_skills -- commits the Skills screen's purchases.
 
@@ -7337,6 +7423,7 @@ def handle_gain_skills(payload: dict) -> dict:
             new = {"skill_id": e["skill_id"], "level": e["level"]}
             skills.append(new)
             by_id[e["skill_id"]] = new
+    _drop_outranked_skills(skills, [e["skill_id"] for e in entries])
 
     chara_info["skill_point"] = max(0, chara_info.get("skill_point", 0) - total_cost)
     state_store.save_state(viewer_id, full_state)
@@ -7585,8 +7672,35 @@ def _credit_race_reward(full_state: dict, race_ctx: dict) -> dict:
     return summary
 
 
+def _race_fan_bonus_parts(sim_results, skill_events) -> list:
+    """[margin %, skill %] added to a race's base fans (_fan_gain_for_race).
+
+    Margin: the DISPLAYED time gap (raw x 1.18) to the runner-up for the
+    winner, to the winner for 2nd-5th, in steps at 1/8, 5/12, 2/3 and 1 s --
+    0/2/4/6/9 % for the winner, 9/6/4/2/0 % for a loser, nothing below 5th.
+    Skill: +2 % when the trainee's own unique skill fired. Official Global,
+    1724 Grand Live races + capture_06d26c's 12: the pair reproduces every
+    margin class but 3 and the fan total on 1666/1736 (the rest 1 fan off)."""
+    try:
+        mine = sim_results[0]
+        rank = int(mine["finishOrder"]) + 1
+        margin = 0
+        if rank <= 5 and len(sim_results) > 1:
+            other = next(r for r in sim_results[1:]
+                         if int(r["finishOrder"]) == (1 if rank == 1 else 0))
+            gap = abs(float(other["finishTimeRaw"]) - float(mine["finishTimeRaw"])) * 1.18
+            step = sum(1 for t in (1 / 8, 5 / 12, 2 / 3, 1.0) if gap >= t)
+            margin = ((0, 2, 4, 6, 9) if rank == 1 else (9, 6, 4, 2, 0))[step]
+        fired = any(e.get("horseIndex") == 0 and isinstance(e.get("skillId"), int)
+                    and e["skillId"] < 200000 for e in skill_events or ())
+        return [margin, 2 if fired else 0]
+    except Exception:
+        log.exception("race fan bonus: could not read the simulation result")
+        return []
+
+
 def _fan_gain_for_race(chara_info: dict, program_id, result_rank: int,
-                       full_state: dict = None) -> int:
+                       full_state: dict = None, bonus_parts=()) -> int:
     """Real base fan gain for finishing `result_rank` in this race, from
     master.mdb: single_mode_program.fan_set_id -> single_mode_fan_count, the
     genuine per-finish-place fan table (e.g. a maiden race tops out near 700
@@ -7610,6 +7724,8 @@ def _fan_gain_for_race(chara_info: dict, program_id, result_rank: int,
                 (program["fan_set_id"], result_rank))
             if row:
                 base = row["fan_count"]
+    # each part floored on the base, before the deck's fan bonus
+    base += sum(base * int(p) // 100 for p in bonus_parts or ())
     bonus_pct = _deck_effect_at_level(chara_info, training_formula.EFFECT_FAN_BONUS)
     # ...and the scenario's own share on the same term -- Trackblazer's Glow
     # Sticks are +50% fans for the turn they are used on, and ride
@@ -7617,8 +7733,10 @@ def _fan_gain_for_race(chara_info: dict, program_id, result_rank: int,
     # target) rather than 6 (the race-bonus one).
     if full_state is not None:
         bonus_pct += scenarios.for_chara(chara_info).fan_bonus_pct(full_state, chara_info)
-    # Hot Topic ('builds rapport with fans') boosts the gain on top of the deck.
-    return conditions.fan_gain(chara_info, int(round(base * (1 + bonus_pct / 100))))
+    # Hot Topic does NOT touch fans: `WIRE` 276/286 official Grand Live races
+    # run under it pay exactly the plain figure (the other 10 are 1 fan off,
+    # like 60 of the 1,438 without it), 0/286 the old x1.2.
+    return int(round(base * (1 + bonus_pct / 100)))
 
 
 # ---- race stat/SP rewards ----------------------------------------------------
@@ -7840,12 +7958,11 @@ def _apply_race_reward(chara_info: dict, reward: dict) -> list:
     not_up = []
     for s in ("speed", "stamina", "power", "guts", "wiz"):
         cap_key = "max_wiz" if s == "wiz" else f"max_{s}"
-        soft_key = "default_max_wiz" if s == "wiz" else f"default_max_{s}"
-        soft = chara_info.get(soft_key) or _DEFAULT_STAT_CAP
-        gain = per_stat // 2 if chara_info.get(s, 0) > soft else per_stat
-        if gain > 0 and chara_info.get(s, 0) >= chara_info.get(cap_key, 9999):
+        if per_stat > 0 and chara_info.get(s, 0) >= chara_info.get(cap_key, 9999):
             not_up.append(event_engine._STAT_KEY_IDX[s])
-        chara_info[s] = min(chara_info.get(s, 0) + gain, chara_info.get(cap_key, 9999))
+        # Only the part past 1200 halves (capture_06d26c, finals round 2:
+        # 1198 + 14 pays 8; the old all-or-nothing rule paid 14).
+        event_engine.add_stat(chara_info, s, per_stat)
     chara_info["skill_point"] = chara_info.get("skill_point", 0) + reward.get("sp", 0)
     # Optional skill hint (only the beat-Happy-Meek finals reward carries one).
     hint = reward.get("skill_hint")
@@ -8072,7 +8189,8 @@ def handle_ura_race_end(payload: dict) -> dict:
     if career:
         chara_info = copy.deepcopy(career["data"]["chara_info"])
         gained_fans = _fan_gain_for_race(chara_info, race_ctx.get("program_id"),
-                                         result_rank, full_state=full_state)
+                                         result_rank, full_state=full_state,
+                                         bonus_parts=race_ctx.get("player_fan_bonus") or ())
         already_committed = race_ctx.get("end_committed", False)
         if not already_committed:
             chara_info["fans"] = chara_info.get("fans", 0) + gained_fans
@@ -8927,6 +9045,16 @@ _GAUGE_GREEN = 60        # bond colours: 0-59 blue, 60-79 GREEN, 80-99 orange, 1
 
 def _unique_skill_for(card_id, rarity) -> tuple:
     """(skill_id, starting level) for a trainee's unique skill, or (None, 0)."""
+    # The card's own row decides: card_rarity_data.skill_set -> skill_set. An
+    # alternate outfit has its own unique (official career starts: 100402 4*
+    # -> 110041 lv2, 104501 2* -> 10451 lv2); the chara formula below gave
+    # every outfit the first card's. It stays as the fallback for no row.
+    row = master_data.query_one(
+        "SELECT s.skill_id1, s.skill_level1 FROM card_rarity_data r "
+        "JOIN skill_set s ON s.id = r.skill_set WHERE r.card_id=? AND r.rarity=?",
+        (card_id or 0, rarity or 0))
+    if row and row["skill_id1"]:
+        return row["skill_id1"], row["skill_level1"] or 1
     chara = (card_id or 0) // 100
     if not chara:
         return None, 0
@@ -11827,8 +11955,11 @@ def _resolve_appraisal(full_state, chara_info, event, choice_number, **kw):
     tid = payload.get("target_id")
     if tid:
         _ensure_npc_eval(chara_info, tid)
+        # Hot Topic +2: `WIRE` 27/27 official Grand Live appraisals under it
+        # (Director 5 -> 7, Reporter 7 -> 9), 427/427 plain without.
         _set_bond(chara_info, tid, min(_BOND_MAX, _bond_of(chara_info, tid)
-                                       + single_mode_events.appraisal_bond_gain(tid)))
+                                       + single_mode_events.appraisal_bond_gain(tid)
+                                       + (2 if conditions.has(chara_info, conditions.HOT_TOPIC) else 0)))
     not_up = [c for c in not_up if c]
     return {"not_up": not_up} if not_up else {}
 
@@ -12550,6 +12681,13 @@ def _apply_inheritance(chara_info: dict, viewer_id, start_chara: dict) -> dict:
         if parent_chara:
             offset = (parent_chara - 1000) * 10 + 1
             own_skill_ids = {900000 + offset, 100000 + offset}
+            # An alternate outfit's unique is its card's own (103402 -> 110341,
+            # inherited as 910341), not the first card's.
+            for r in master_data.query(
+                    "SELECT s.skill_id1 FROM card_rarity_data r JOIN skill_set s ON s.id = r.skill_set "
+                    "WHERE r.card_id=?", (parent.get("card_id") or 0,)):
+                if (r["skill_id1"] or 0) >= 100000:
+                    own_skill_ids |= {r["skill_id1"], 900000 + r["skill_id1"] % 100000}
         members.append((parent.get("factor_info_array") or [], True, own_skill_ids))
         by_pos = {a.get("position_id"): a for a in parent.get("succession_chara_array") or []
                   if isinstance(a, dict)}
@@ -13749,6 +13887,11 @@ def _build_training_command_info(chara_info: dict, template_command_info, distri
         cid = c.get("command_id")
         if cid == _RACE_COMMAND_ID:
             c["is_enable"] = 1 if (unlock_turn is not None and turn >= unlock_turn) else 0
+            # The finale's in-between turns are training only: official Grand
+            # Live lists the race command disabled on 73/75/77 (60/60 careers);
+            # ours stayed on, so a finals program could be entered out of turn.
+            if turn >= 73 and not is_forced_turn:
+                c["is_enable"] = 0
         elif cid in _FORCEABLE_NON_TRAINING_IDS and not (camp and cid == 701):
             c["is_enable"] = 0 if is_forced_turn else 1
 
@@ -15484,6 +15627,7 @@ def handle_continue(payload: dict) -> dict:
                    player_finish_order=sim["player_finish_order"],
                    player_finish_time=sim.get("player_finish_time"),
                    player_popularity=sim.get("player_popularity"),
+                   player_fan_bonus=sim.get("player_fan_bonus"),
                    rival_finish_orders=sim.get("rival_finish_orders"),
                    beat_happy_meek=sim.get("beat_happy_meek", False))
     # LOUD ON PURPOSE. A retry that re-rolls nothing is invisible from the
@@ -15881,7 +16025,10 @@ def _simulate_exec_command(career_state: dict, payload: dict, unlocked_npcs=(),
                         scenarios.for_chara(chara_info).training_bond_bonus(full_state, chara_info)
                         if full_state is not None else 0)
                 # Charming: +2 friendship with each training partner.
-                gain = conditions.bond_gain(chara_info, gain)
+                own = (scenarios.for_chara(chara_info).training_bond_gain(
+                           full_state, chara_info, pos, gain)
+                       if full_state is not None else None)
+                gain = conditions.bond_gain(chara_info, gain) if own is None else own
                 bond_before = _bond_of(chara_info, pos)
                 _set_bond(chara_info, pos, min(_BOND_MAX, bond_before + gain))
                 # EFFECT_FRIENDSHIP_STACKING (106, gametora-confirmed) -- a real

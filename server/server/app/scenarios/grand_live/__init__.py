@@ -77,6 +77,18 @@ class GrandLive(Scenario):
     # it on served a second "A Quirky Correspondent?" on turn 13.
     debut_reporter_event = 0
 
+    # `WIRE` official Grand Live race results (gl_race.py). Solid Showing pays
+    # by the placing, 107/107 (no OP race recorded: the shared column):
+    #   G1  2nd 8 / 3rd 6 / 4th-5th 5, SP 45/45/35;  G2-G3  6 / 5 / 4, SP 35/35/30.
+    post_race_solid_by_rank = {
+        2: ((8, 6, 3), (45, 35, 30)), 3: ((6, 5, 3), (45, 35, 30)),
+        4: ((5, 4, 3), (35, 30, 30)), 5: ((5, 4, 3), (35, 30, 30))}
+    # A goal race's "After the ..." event: Director +4, 536/537 below the cap.
+    goal_race_director_bond = 4
+    # Etsuko's coverage: events 1011 (win) / 1012 (6th or worse), 275 of 896
+    # eligible results; never on 2nd-5th (0/108).
+    reporter_coverage = (0.3, 1011, 1012, False)
+
     # The URA Finale itself DOES run here -- 101001-101006 on turns 74/76/78,
     # exactly like URA.
     has_ura_finals = True
@@ -185,6 +197,38 @@ class GrandLive(Scenario):
         # live_bonus_type 2 (サポート連続イベント率) raises the CHAIN share.
         return impl.live_bonuses(full_state).get("support_event", 0)
 
+    def training_gains(self, full_state, chara_info, command_id, facility_level, camp, partners):
+        """The scenario's own home line (formula.py) -- the songs are not in
+        it, they are live_data_set's line and training_award_bonus pays them."""
+        from ...handlers import single_mode_team as smt
+        from . import formula
+        served = formula.RF.BASE_TO_SUMMER.get(command_id, command_id) if camp else command_id
+        return formula.home_gains(chara_info, served, facility_level, partners,
+                                  smt._deck_support_card_levels(chara_info))
+
+    def training_bond_gain(self, full_state, chara_info, pos, gain):
+        """`WIRE` 3,621/3,621 official training bond gains below 100: a normal
+        card 7 (9 Charming), the friend card 4 (6 Charming, 6 Hot Topic), the
+        Director / Reporter 2 (4 Hot Topic, Charming nothing)."""
+        from ...handlers import conditions
+        hot = 2 if conditions.has(chara_info, conditions.HOT_TOPIC) else 0
+        if int(pos) > 100:
+            return gain + hot
+        card = next((c.get("support_card_id") for c in chara_info.get("support_card_array") or ()
+                     if c.get("position") == pos), 0)
+        from . import formula
+        if formula.RF.card_meta(card)[0] == 2:
+            return conditions.bond_gain(chara_info, gain - 3) + hot
+        return None
+
+    def training_award_bonus(self, full_state, chara_info, command_id) -> list:
+        # `WIRE` 2,230/2,230 official trainings pay home_info + this line.
+        cache = full_state.get(preview.PREVIEW_KEY) or {}
+        for entry in cache.get("commands") or ():
+            if entry.get("command_id") == command_id:
+                return list(entry.get("params_inc_dec_info_array") or [])
+        return []
+
     def award_training_gains(self, full_state, chara_info, payload) -> None:
         preview.award_tokens(full_state, chara_info, payload)
 
@@ -274,7 +318,8 @@ class GrandLive(Scenario):
                "performance_points": sum(tokens.get(t, 0) for t in impl.PERF_TYPES),
                "grand_concert": bool(grand),
                "grand_concert_great_success": grand_great,
-               "special_grand_concert": grand_great,
+               # Great Success (3+ songs) is not the special version (18 songs).
+               "special_grand_concert": bool(grand) and bool(grand.get("special", grand_great)),
                "songs_obtained": len(st.get("songs") or ())}
         for t, word in self._SCORE_WORD.items():
             out["concert_score_" + word] = tokens.get(t, 0)

@@ -12,6 +12,8 @@ const STYLE_NAMES:[&str;4]=["Nige","Senko","Sashi","Oikomi"];
 struct Detail {
     pre:Condition, condition:Condition, pre_passed:bool, active:bool,
     left:f32, cooldown:f32, uid:u64, number:usize, additional_seen:i32, additional_used:[i32;3],
+    /// SkillAbilityTimeIncrementOrderUp._incrementCount.
+    time_inc:i32,
 }
 #[derive(Clone)]
 struct Skill { id:i32, level:i32, row:HashMap<String,Value>, enabled:bool, details:Vec<Detail>, cooldown:f32 }
@@ -30,7 +32,7 @@ fn opt(name:&str)->bool {
     thread_local!(static FLAGS:std::cell::RefCell<HashMap<String,bool>>=Default::default());
     if let Some(v)=FLAGS.with(|f|f.borrow().get(name).copied()) {return v;}
     // Adopted after measurement (on unless `=0`); see RACE_GLOBAL_SOURCE_SEARCH.md.
-    const ADOPTED:&[&str]=&["RX_D3A","RX_D3C","RX_D4","RX_D5C","RX_D7","RX_NEARPRE","RX_COMPETE","RX_T21","RX_TEND","RX_SLOPEMUL","RX_T4","RX_RESLOT","RX_SKCD","RX_GOALSPD","RX_GOALKEEP","RX_GOALLANE2","RX_GOALLANE3","RX_GOALLANE4","RX_GOALBLOCK","RX_GOALOT","RX_CT_EXPIRED_PEER","RX_SKILL_GAP_FLOOR","RX_PM_RANGE_LEAD","RX_GLOBAL_EVENT_FIRST","RX_GLOBAL_FINISH_GAP","RX_GLOBAL_TOP_EVENT_ORDER","RX_GLOBAL_PM_RECALC"];
+    const ADOPTED:&[&str]=&["RX_D3A","RX_D3C","RX_D4","RX_D5C","RX_D7","RX_NEARPRE","RX_COMPETE","RX_T21","RX_TEND","RX_SLOPEMUL","RX_T4","RX_RESLOT","RX_SKCD","RX_GOALSPD","RX_GOALKEEP","RX_GOALLANE2","RX_GOALLANE3","RX_GOALLANE4","RX_GOALBLOCK","RX_GOALOT","RX_CT_EXPIRED_PEER","RX_SKILL_GAP_FLOOR","RX_PM_RANGE_LEAD","RX_GLOBAL_EVENT_FIRST","RX_GLOBAL_FINISH_GAP","RX_GLOBAL_TOP_EVENT_ORDER","RX_GLOBAL_PM_RECALC","RX_EXIST_CHARA"];
     let v=match std::env::var(name) {Ok(v)=>v=="1",Err(_)=>ADOPTED.contains(&name)};
     FLAGS.with(|f|f.borrow_mut().insert(name.to_string(),v));v
 }
@@ -63,6 +65,9 @@ struct Horse {
     /// HorseDefeatCalculator inputs: IsHpEmptyOnRace, BlockFrontAccumulateTime, ActiveProper{Distance,GroundType}.
     hp_empty:bool, block_front_acc:f32, apt_distance:i32, apt_ground:i32,
     dbg:[f32;16], activate_count:i32, activate_phase:[i32;4], activate_half:[i32;2], heal_count:i32, keep:crate::position_keep::Keep, cp:Conserve,
+    /// IsCurOrderUp (counted order-up on the last order pass), _activateSpecificTagGroupSkillCount,
+    /// positive type-9 activation this / previous tick, OverTakeTargetHaveNoOrderUpContinueTime.
+    order_up_now:bool, tag_count:i32, heal_now:bool, heal_prev:bool, ot_noup_time:f32,
 }
 /// Server-only ConservePower (脚をためる / 脚色十分) state; inferred from replays.
 #[derive(Clone,Default)]
@@ -93,6 +98,8 @@ pub struct Simulator<'a> {
     unsupported:BTreeSet<String>, distance_diff_max:f32, compete:crate::compete::State, pacemaker:usize, pm_ready:bool, pm_section:i32, pm_not_forward:i32, pm_handed:bool, cur_skill:i32,
     /// JP is_activate_other_skill_detail: bitmask of details fired per (runner, skill); current detail.
     fired:HashMap<(usize,i32),u32>, cur_detail:usize,
+    /// RaceHorseManager ActivateHealSkillHorseHistoryList (runner indices, oldest first).
+    heal_history:Vec<usize>,
 }
 impl<'a> Simulator<'a> {
     pub fn new(mut input:RaceIn,master:&'a Master,assets:&'a Assets,trace:bool)->Result<Self,String> {
@@ -117,7 +124,7 @@ impl<'a> Simulator<'a> {
         let course=Course::load(assets,input.course_set)?;
         let geometry=Geometry::load(assets,&course,input.region.as_deref()==Some("jp"))?;
         let mut s=Self {random:RaceRandom::new(input.seed as i32,trace),input,master,assets,course,geometry,
-            horses:vec![],time:0.0,events:vec![],unsupported:BTreeSet::new(),distance_diff_max:0.0,compete:crate::compete::State::new(0),pacemaker:0,pm_ready:false,pm_section:0,pm_not_forward:0,pm_handed:false,cur_skill:0,fired:HashMap::new(),cur_detail:0};
+            horses:vec![],time:0.0,events:vec![],unsupported:BTreeSet::new(),distance_diff_max:0.0,compete:crate::compete::State::new(0),pacemaker:0,pm_ready:false,pm_section:0,pm_not_forward:0,pm_handed:false,cur_skill:0,fired:HashMap::new(),cur_detail:0,heal_history:vec![]};
         // Null in the client. Do not invent activation rules or consume guessed draws.
         for mechanic in ["server:CompeteTop","server:CompeteFight","server:ConservePower","server:PaseMaker",
             "client:overtake_lane_search","results:defeat","skills:additional_activation","client:post_goal_targets","events:score",
@@ -140,7 +147,7 @@ impl<'a> Simulator<'a> {
             let condition=triggers::build(text,&self.course,&mut self.random,&tag);
             self.random.wide=false;
             details.push(Detail {pre_passed:pre.is_empty(),pre,condition,active:false,left:0.0,cooldown:0.0,
-                uid:((hi as u64)<<48)|((id as u64)<<8)|d as u64,number:d,additional_seen:0,additional_used:[0;3]});
+                uid:((hi as u64)<<48)|((id as u64)<<8)|d as u64,number:d,additional_seen:0,additional_used:[0;3],time_inc:0});
         }
         // JP: detail 2 random tokens reuse detail 1's window for the same token name (draws are
         // still consumed, so the RNG stream is unchanged). Two-detail fallbacks such as 203992
@@ -256,7 +263,7 @@ impl<'a> Simulator<'a> {
                 temptation_section:0,temptation_mode:0,temptation_active:false,temptation_count:0,temptation_timer:0.0,temptation_check:0.0,temptation_forced:false,temptation_end:0,
                 // HorseRaceAIBase ctor leaves the downhill countdown at zero.
                 downhill:false,downhill_check:0.0,spurt_result:8,spurt_start:-1.0,spurt_speed:0.0,spurt_calculated:false,skill_time:-1.0,target_speed:0.0,after_goal:0.0,extra_lane:None,force_lane:false,
-                raw_time:-1.0,scaled_time:-1.0,dbg:[0.0;16],activate_count:0,activate_phase:[0;4],activate_half:[0;2],heal_count:0,keep:crate::position_keep::Keep::default(),cp:Conserve {pow:cp_pow,..Default::default()}});
+                raw_time:-1.0,scaled_time:-1.0,dbg:[0.0;16],activate_count:0,activate_phase:[0;4],activate_half:[0;2],heal_count:0,keep:crate::position_keep::Keep::default(),cp:Conserve {pow:cp_pow,..Default::default()},order_up_now:false,tag_count:0,heal_now:false,heal_prev:false,ot_noup_time:0.0});
         }
         self.horses=horses;
         self.compete=crate::compete::State::new(self.horses.len());
@@ -455,7 +462,9 @@ impl<'a> Simulator<'a> {
             // SkillTriggerHorseBehindIn (0x35e0560): false for the last runner, else whether the
             // runner at CurOrder+1 has a smaller lane distance than the owner.
             "is_behind_in" if flag("RX_BEHINDIN")=>{
-                match self.horses.iter().find(|o|o.order==h.order+1) {Some(b)=>boolean(b.lane<h.lane),None=>return None}
+                match self.horses.iter().find(|o|o.order==h.order+1) {Some(b)=>boolean(b.lane<h.lane),
+                    // SkillTriggerHorseBehindIn.CheckActivate (0x35e0560): the last runner is false (NaN, as bashin_diff_*).
+                    None=>return flag("RX_BASHIN_EDGE").then_some(f32::NAN)}
             },
             "hp_per"=>if h.max_hp>0.0 {(h.hp/h.max_hp*100.0) as i32 as f32} else {100.0},
             "is_last_straight_onetime"=>boolean(h.straight && c.final_corner().is_some_and(|s|h.distance>=s.end)),
@@ -501,7 +510,8 @@ impl<'a> Simulator<'a> {
             // SkillTriggerHorseBehindNearLaneTimeParamSet (0x35e0500): floor of the set's timer.
             n if n.starts_with("behind_near_lane_time_set") && flag("RX_NEARSET")=>{
                 let k:usize=n.trim_start_matches("behind_near_lane_time_set").parse().ok()?;
-                (*h.near_behind_set.get(k.checked_sub(1)?)?).floor()
+                // Empty until the first near_times update: the native field starts at 0.
+                h.near_behind_set.get(k.checked_sub(1)?).copied().or(h.near_behind_set.is_empty().then_some(0.0))?.floor()
             },
             "change_order_up_middle" if flag("RX_ORDERUP")=>h.order_up[1] as f32,
             "change_order_up_end_after" if flag("RX_ORDERUP")=>h.order_up[2] as f32,
@@ -509,6 +519,26 @@ impl<'a> Simulator<'a> {
             "change_order_up_lastspurt" if flag("RX_ORDERUP")=>h.order_up[5] as f32,
             "change_order_up_finalcorner_after" if flag("RX_ORDERUP")=>h.order_up[7] as f32,
             "overtake_target_time" if flag("RX_OTTIME")=>h.ot_target_time,
+            // SkillTriggerOvertakeTargetHaveNoOrderUpContinueTime.GetValueLh (0x35dde00): (int) of the
+            // runner field. Its update (UpdateOvertakeTargetHaveTime) is not recovered, so this stays
+            // opt-in: RX_OT_NOUP=1 accumulates while an overtake target exists and no order-up occurred.
+            "overtake_target_no_order_up_time" if !self.jp() && opt("RX_OT_NOUP")=>(h.ot_noup_time as f64).floor() as i32 as f32,
+            // SkillTriggerOtherCharacterActivateAdvantageSkill.CheckActivate (0x35e2040): any other
+            // runner (team 0 or a different team) whose previously activated details hold an ability
+            // of type rhs; type 9 needs AbilityValueOnActivate > 0. The operator is not applied.
+            // Other types need RaceUtil.IsSkillDemerit (not recovered) and stay unsupported.
+            "is_other_character_activate_advantage_skill" if !self.jp() && rhs==9 && flag("RX_ADV_SKILL")=>{
+                let team=h.input.team_id;
+                let hit=self.horses.iter().enumerate().any(|(i,o)|i!=hi && o.heal_prev && (team==0 || o.input.team_id==0 || o.input.team_id!=team));
+                if hit {rhs as f32} else {-1.0}
+            },
+            // SkillTriggerHorseViewerIdRemainDistance.GetValueLh (0x35df2d0): course distance minus the
+            // int-converted (helper 0x828260, as remain_distance) maximum distance of the runners with a
+            // viewer id (predicate 0x35df520). Enumerable.Max over no runner throws natively: unsupported.
+            "remain_distance_viewer_id" if !self.jp() && flag("RX_REMAIN_VIEWER")=>{
+                let max=self.horses.iter().filter(|o|o.input.viewer_id!=0).map(|o|o.distance).reduce(f32::max)?;
+                c.distance-(max as i32) as f32
+            },
             // HorseRaceInfo.get_Lane (0x3439900).
             "lane_type" if flag("RX_LANETYPE")=>if h.lane<=0.2 {0.0} else if h.lane<=0.4 {1.0} else if h.lane<=0.6 {2.0} else {3.0},
             "is_activate_any_skill" if flag("RX_ANYSKILL")=>h.activate_count as f32,
@@ -535,8 +565,17 @@ impl<'a> Simulator<'a> {
                 if inside {h.phase as f32} else {-1.0}
             },
             "distance_diff_top_float" if self.jp() && flag("RX_JP_TOK")=>self.horses.iter().map(|h|h.distance).fold(0.0,f32::max)-h.distance,
-            "bashin_diff_infront"=>{let n=self.horses.iter().find(|n|n.order+1==h.order)?;(n.distance-h.distance).max(0.0)/2.5},
-            "bashin_diff_behind"=>{let n=self.horses.iter().find(|n|n.order==h.order+1)?;(h.distance-n.distance).max(0.0)/2.5},
+            // SkillTriggerBashinDiffInfront.CheckActivate (0x35dd4f0): CurOrder == 0 is false without
+            // evaluating; BashinDiffBehind.CheckActivate (0x35dd670): the last runner is false. NaN
+            // fails every operator the master uses (<=, >=); RX_BASHIN_EDGE=0 reports unsupported again.
+            "bashin_diff_infront"=>{let Some(n)=self.horses.iter().find(|n|n.order+1==h.order) else {return flag("RX_BASHIN_EDGE").then_some(f32::NAN)};(n.distance-h.distance).max(0.0)/2.5},
+            "bashin_diff_behind"=>{let Some(n)=self.horses.iter().find(|n|n.order==h.order+1) else {return flag("RX_BASHIN_EDGE").then_some(f32::NAN)};(h.distance-n.distance).max(0.0)/2.5},
+            // SkillTriggerExistCharaId (SKILL_SPEC.md): ctor 0x35dce90 latches Any(runner.CharaId == rhs,
+            // predicate 0x35dcfd0); CheckActivate 0x35dcfb0 returns the flag for ==, its negation for
+            // != and false otherwise, never comparing the id. Encoded as rhs / rhs-1 so == and != come
+            // out right (master data only uses ==; other operators are not modelled).
+            // Adopted; RX_EXIST_CHARA=0 restores the 0/1-vs-id comparison (300071-300101 never fire).
+            "is_exist_chara_id" if !self.jp() && opt("RX_EXIST_CHARA")=>rhs as f32-boolean(!self.horses.iter().any(|n|n.input.chara_id==rhs)),
             "is_exist_chara_id"=>boolean(self.horses.iter().any(|n|n.input.chara_id==rhs)),
             "running_style_count_same"=>self.horses.iter().filter(|n|n.input.running_style==h.input.running_style).count() as f32,
             "running_style_count_same_rate"=>{
@@ -603,12 +642,38 @@ impl<'a> Simulator<'a> {
                                 let pending=(now-d.additional_seen).max(0);
                                 d.additional_seen=now;
                                 for a in 1..=3 {
-                                    if ival(&skill.row,&format!("additional_activate_type_{}_{}",d.number,a))!=3 {continue;}
-                                    let cap=global_additional_cap(self.p(),3);
+                                    // SkillAbilityAdditionalActivateCreator.CreateCalculator (0x35ca1b0): types 2
+                                    // and 3 build the same SelfActivateAnySkill calculator; only the cap row of
+                                    // AdditionalActivateAbilityMaxCountArray differs (type 2: 3, type 3: 2).
+                                    // RX_ADDITIONAL2=0 ignores type 2 again (110351/910351).
+                                    let t=ival(&skill.row,&format!("additional_activate_type_{}_{}",d.number,a));
+                                    if !(t==3 || t==2 && flag("RX_ADDITIONAL2")) {continue;}
+                                    let cap=global_additional_cap(self.p(),t);
                                     let count=take_additional_count(pending,cap,&mut d.additional_used[a-1]);
                                     for _ in 0..count {
                                         self.ability_activate(hi,skill.id,skill.level,&skill.row,d,a,true);
                                     }
+                                }
+                            }
+                            // SkillDetail.UpdateSkill (0x35ce900) order: additional abilities, positive
+                            // extension, then the decrement. SkillAbilityAdditionalActivateOrderUp
+                            // .CurrentAdditionalActivateCount (0x35c9f30): 1 while IsCurOrderUp and under
+                            // the type-1 cap. SkillAbilityTimeIncrementOrderUp.UpdateAbilityTime (0x35caa30):
+                            // IsCurOrderUp and _incrementCount < OrderUpAddAbilityTimeMaxCount adds
+                            // OrderUpAddAbilityTime * (distance / AbilityTimeDivideDistance) to LeftTime and
+                            // to every modifier (SkillAbility.AddAbilityTime 0x35c8ea0). IsCurOrderUp is
+                            // taken as the up counter's IsOrderChangePerFrame (getter layout; body not
+                            // recovered). RX_TIME_ORDERUP=0 disables.
+                            if !self.jp() && flag("RX_TIME_ORDERUP") && self.horses[hi].order_up_now {
+                                for a in 1..=3 {
+                                    if ival(&skill.row,&format!("additional_activate_type_{}_{}",d.number,a))!=1 {continue;}
+                                    let cap=global_additional_cap(self.p(),1);
+                                    if take_additional_count(1,cap,&mut d.additional_used[a-1])==1 {self.ability_activate(hi,skill.id,skill.level,&skill.row,d,a,true);}
+                                }
+                                if ival(&skill.row,&format!("ability_time_usage_{}",d.number))==4 && d.time_inc<self.p().i("Skill.OrderUpAddAbilityTimeMaxCount") {
+                                    d.time_inc+=1;
+                                    let extra=self.p().f("Skill.OrderUpAddAbilityTime")*(self.course.distance/self.p().i("Skill.AbilityTimeDivideDistance") as f32);
+                                    if extra>0.0 {d.left+=extra;for h in &mut self.horses {h.mods.extend(d.uid,extra);}}
                                 }
                             }
                             d.left-=dt;
@@ -656,6 +721,15 @@ impl<'a> Simulator<'a> {
                         if !self.jp() && usage==3 && flag("RX_GLOBAL_TIME_HP") {
                             let mult=global_hp_duration_multiplier(self.p(),self.horses[hi].hp);
                             if raw!=-1 {d.left*=mult;}
+                        } else if !self.jp() && usage==2 && flag("RX_TIME_DIFFTOP") {
+                            // SkillAbilityTimeMultiplyDistanceDiffTop.GetMultiply (0x35ca670): float
+                            // (first runner distance - own) / CoefPerDistance + CoefMin, below Min -> Min,
+                            // above Max -> Max; multiplies the scaled duration.
+                            let p=self.p();let (per,min,max)=(p.f("Skill.AbilityTimeDiffDistanceTopCoefPerDistance"),p.f("Skill.AbilityTimeDiffDistanceTopCoefMin"),p.f("Skill.AbilityTimeDiffDistanceTopCoefMax"));
+                            let m=(self.horses.iter().map(|h|h.distance).fold(0.0,f32::max)-self.horses[hi].distance)/per+min;
+                            if raw!=-1 {d.left*=if m<min {min} else if max<m {max} else {m};}
+                        // SkillAbilityTimeIncrementOrderUp.Init (0x35caa20); extensions come in UpdateSkill.
+                        } else if !self.jp() && usage==4 && flag("RX_TIME_ORDERUP") {d.time_inc=0;
                         } else if usage>1 {self.unsupported.insert(format!("skill_time_usage:{usage}"));}
                         d.active=true;
                         *self.fired.entry((hi,skill.id)).or_default()|=1<<d.number;
@@ -674,6 +748,10 @@ impl<'a> Simulator<'a> {
                                 for t in targets {if t<32 {mask|=1<<t;}}
                             }
                         }
+                        // SkillDetail.Activate (0x35cf2d0) tail: after the ability values are taken, +1
+                        // when any master tag is in Skill.AbilityValueUsageTagGroup1Array (usage 14 input).
+                        if !self.jp() && flag("RX_USAGE14") && sval(&skill.row,"tag_id").split('/').filter_map(|t|t.parse::<i64>().ok())
+                            .any(|t|self.p().arr("Skill.AbilityValueUsageTagGroup1Array").iter().any(|g|g.as_i64()==Some(t))) {self.horses[hi].tag_count+=1;}
                         // Global replay convention: skills activated on the pre-race tick (t = 0) record
                         // duration -1 and an empty target mask (5411/5411 corpus events). JP records the
                         // real duration and mask, encoded as int(f32(duration * 10000)) (236/236 distinct
@@ -777,6 +855,14 @@ impl<'a> Simulator<'a> {
             // filtered by IsTemptation. The owner's skill requires !IsTemptation.
             21 if opt("RX_T21")=>self.horses.iter().enumerate().filter(|(i,h)|*i!=hi && h.input.running_style as i64==tv && h.tempted()).map(|(i,_)|i).collect(),
             22=>self.horses.iter().enumerate().filter(|(_,h)|h.input.chara_id as i64==tv).map(|(i,_)|i).collect(),
+            // SkillTargetActivateHealSkill.CalcTargetsDerived (0x35da040): heal-activation history
+            // scanned backwards, runners not yet selected appended until Count == target_value;
+            // no owner exclusion (the debuff filter below still applies).
+            23 if !self.jp() && flag("RX_ADV_SKILL")=>{
+                let mut v:Vec<usize>=vec![];
+                for &i in self.heal_history.iter().rev() {if !v.contains(&i) {v.push(i);if v.len() as i64==tv {break;}}}
+                v
+            },
             _=>{self.unsupported.insert(format!("skill_target:{target}"));vec![]},
         };
         let mut value=ival(row,&format!("float_ability_value_{suffix}")) as f32*0.0001;
@@ -788,10 +874,46 @@ impl<'a> Simulator<'a> {
             eprintln!("{}",json!({"replay_sha":self.input.replay_sha,"t":self.time,"horse":hi,"skill":id,"ability":a,"targets":targets}));
         }
         let usage=ival(row,&format!("ability_value_usage_{suffix}"));
-        if usage>1 && !((3..=7).contains(&usage) && flag("RX_USAGE")) && !(matches!(usage,8|9) && flag("RX_USAGE8")) && !(usage==10 && flag("RX_USAGE10")) && !(usage==12 && flag("RX_USAGE12")) && !(usage==13 && flag("RX_USAGE13")) && !(matches!(usage,22|23) && flag("RX_USAGE22")) && !(matches!(usage,27|31|32|37|40) && self.jp() && flag("RX_JP_SCEN")) {self.unsupported.insert(format!("skill_value_usage:{usage}"));}
+        if usage>1 && !((3..=7).contains(&usage) && flag("RX_USAGE")) && !(matches!(usage,8|9) && flag("RX_USAGE8")) && !(usage==10 && flag("RX_USAGE10")) && !(usage==12 && flag("RX_USAGE12")) && !(usage==13 && flag("RX_USAGE13")) && !(matches!(usage,22|23) && flag("RX_USAGE22")) && !(matches!(usage,27|31|32|37|40) && self.jp() && flag("RX_JP_SCEN")) && !(!self.jp() && (usage==2 && flag("RX_USAGE2") || usage==11 && flag("RX_USAGE11") || usage==14 && flag("RX_USAGE14") || usage==19 && flag("RX_USAGE19"))) {self.unsupported.insert(format!("skill_value_usage:{usage}"));}
         let coef=self.master.rows("skill_level_value").iter().find(|r|ival(r,"ability_type")==kind && ival(r,"level")==level as i64)
             .map_or(1.0,|r|ival(r,"float_ability_value_coef") as f32*0.0001);
         match ival(row,&format!("ability_value_level_usage_{suffix}")) {1=>value=coef*value,3=>value=(1.0/coef)*value,_=>()};
+        // SkillAbilityValueAddDistanceDiffTop.GetAdditionalValue (usage 19, 0x35ccab0): first row of
+        // Skill.DistanceDiffTopCoefAscArray with float (first runner distance - own) < threshold gives
+        // AddValue * 0.0001f, exhaustion 0. AddBaseDynamicFloat.get_AbilityValue (0x35cb550) passes the
+        // bonus through the level-usage transform and adds it to the already scaled base.
+        if usage==19 && !self.jp() && flag("RX_USAGE19") {
+            let gap=self.horses.iter().map(|h|h.distance).fold(0.0,f32::max)-self.horses[hi].distance;
+            let add=self.p().arr("Skill.DistanceDiffTopCoefAscArray").iter().find(|r|gap<r["DistanceDiffTopThreshold"].as_i64().unwrap() as f32)
+                .map_or(0.0,|r|r["AddValue"].as_i64().unwrap() as f32*0.0001);
+            value+=match ival(row,&format!("ability_value_level_usage_{suffix}")) {1=>coef*add,3=>(1.0/coef)*add,_=>add};
+        }
+        // SkillAbilityValueMultiplyOrderUpCountCornerPhaseEndAfter.GetMultiply (usage 11, 0x35cc530):
+        // first row of Skill.OrderUpCornerPhaseEndAfterCoefAscArray with
+        // CurOrderUpCountCornerPhaseEndAfter < OrderChangeCountThreshold, exhaustion 1.
+        if usage==11 && !self.jp() && flag("RX_USAGE11") {
+            let n=self.horses[hi].order_up[4] as i64;
+            value*=self.p().arr("Skill.OrderUpCornerPhaseEndAfterCoefAscArray").iter()
+                .find(|r|n<r["OrderChangeCountThreshold"].as_i64().unwrap()).map_or(1.0,|r|f32_of(&r["Multiply"]));
+        }
+        // SkillAbilityValueMultiplyActivateSpecificTagSkillCount.GetMultiply (usage 14, 0x35cb720):
+        // first row of Skill.ActivateSpecificTagGroupSkillCountCoefAscArray with the owner's
+        // tag-group activation count < threshold, exhaustion 1.
+        if usage==14 && !self.jp() && flag("RX_USAGE14") {
+            let n=self.horses[hi].tag_count as i64;
+            value*=self.p().arr("Skill.ActivateSpecificTagGroupSkillCountCoefAscArray").iter()
+                .find(|r|n<r["ActivateSpecificTagGroupSkillCountThreshold"].as_i64().unwrap()).map_or(1.0,|r|f32_of(&r["Multiply"]));
+        }
+        // SkillAbilityValueMultiplySkillNum.GetMultiply (usage 2, 0x35cb5b0) counts IHorseRaceInfo
+        // .GetSkills; the arithmetic is lost in the decompile. The class consts are COEF_PER_SKILL and
+        // MULTIPLY_MAX (il2cpp dump); values from the community Race Mechanics doc
+        // (docs.google.com/document/d/15VzW9W2tXBBTibBRbZ8IVpW6HaMX8H0RP03kq6Az7Xg, "MultiplySkillNum
+        // (2)": min(1 + 0.01 * NumSkill, 1.2)) and GameTora 210261 ("up to 20"). Shape as the sibling
+        // HealSkillActivateCount (0x35cb6b0): n * coef + 1, capped. Every owned skill is counted.
+        if usage==2 && !self.jp() && flag("RX_USAGE2") {
+            let m=self.horses[hi].input.skill_array.len() as f32*0.01+1.0;
+            value*=if 1.2<=m {1.2} else {m};
+        }
         // Global MultiplySingleModeWinCount.GetMultiply (0x35cc390):
         // first strict count threshold, exhaustion returns 1. Saved HorseData
         // count is used directly, including zero outside career races.
@@ -898,6 +1020,7 @@ impl<'a> Simulator<'a> {
         }
         // SkillDetail.Activate (0x35cf2d0): owner's heal count +1 when a type-9 value is positive.
         if kind==9 && value>0.0 && flag("RX_HEALCNT") {self.horses[hi].heal_count+=1;}
+        if kind==9 && value>0.0 && !is_additional {self.horses[hi].heal_now=true;}
         for &i in &targets {
             let h=&mut self.horses[i];let uid=detail.uid;
             let effect=match kind {
@@ -2091,9 +2214,18 @@ impl<'a> Simulator<'a> {
                 if st(&self.horses[i])==best && (!opt("RX_PMREVERT_SLOW") || st(&self.horses[self.pacemaker])>=3) {self.pacemaker=i;self.pm_not_forward=0;self.pm_handed=false;}
             }
         }
+        // RaceHorseManagerBase.CachePrevActivateSkillHorseDict / CacheActivateHealSkillHorseHistoryList
+        // (bodies not recovered): last tick's positive type-9 activations become the "previous"
+        // set read by the advantage-skill trigger and are appended to the heal history in gate order.
+        if !self.jp() && flag("RX_ADV_SKILL") {
+            for i in 0..self.horses.len() {let h=&mut self.horses[i];h.heal_prev=std::mem::take(&mut h.heal_now);if h.heal_prev {self.heal_history.push(i);}}
+        }
         self.skills_pass(dt,1);self.skills_pass(dt,0);
         for hi in 0..self.horses.len() {
             self.update_horse(hi,dt);
+            if dt>0.0 && !self.jp() && opt("RX_OT_NOUP") {
+                let h=&mut self.horses[hi];h.ot_noup_time=if !h.overtake.is_empty() && !h.order_up_now {h.ot_noup_time+dt} else {0.0};
+            }
             // HorseRaceInfoSimulate.UpdateOvertakeTargetTime (0x343e960), inside the runner's
             // Update: += dt if the first runner (index order) behind that lists self; else 0.
             if dt>0.0 && flag("RX_OTTIME") {
@@ -2138,6 +2270,7 @@ impl<'a> Simulator<'a> {
         if flag("RX_ORDERUP") {
             let cool=self.p().f("overTakeCountCoolDownTime");
             for hi in 0..self.horses.len() {
+                self.horses[hi].order_up_now=false;
                 let h=&self.horses[hi];if h.finished {continue;}
                 let (cur,prev)=(h.order,h.prev_order);
                 let h=&mut self.horses[hi];
@@ -2145,7 +2278,7 @@ impl<'a> Simulator<'a> {
                 if cur>=prev {continue;}
                 let Some(&passed)=order.get(cur+1) else {continue};
                 if h.order_up_cool[passed]>0.0 {continue;}
-                h.order_up_cool[passed]=cool;
+                h.order_up_cool[passed]=cool;h.order_up_now=true;
                 let lastspurt=h.spurt_start>0.0 && h.spurt_result&12==0 && h.distance>=h.spurt_start;
                 match h.phase {0=>h.order_up[0]+=1,1=>h.order_up[1]+=1,2|3=>h.order_up[2]+=1,_=>()}
                 if h.corner!=0 {h.order_up[3]+=1;if matches!(h.phase,2|3) {h.order_up[4]+=1;}}

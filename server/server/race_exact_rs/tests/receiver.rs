@@ -37,3 +37,14 @@ fn separately_added_modifiers_expire_from_copied_time_not_new_full_duration() {
     m.update_timed(0.1);
     assert_eq!(m.apply(6,0.0),0.0);
 }
+
+#[test]
+fn ability_time_extension_reaches_only_the_owners_timed_modifiers() {
+    let mut m=Modifiers::default();
+    m.add(6,1.0,Add,7,false);m.add_timed(6,0.5,Add,7,false,0.1);m.add_timed(6,0.25,Add,8,false,0.1);
+    m.extend(7,1.0);
+    m.update_timed(0.2);
+    assert_eq!(m.apply(6,0.0),1.5);
+    m.update_timed(1.0);
+    assert_eq!(m.apply(6,0.0),1.0);
+}

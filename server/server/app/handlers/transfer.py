@@ -187,7 +187,9 @@ def _reward_array_for(detail_row, chara: dict) -> list:
 # =============================================================== reward ====
 
 def _empty_summary() -> dict:
-    return {"add_item_list": [], "add_piece_list": [], "add_fcoin": 0}
+    # All 16 keys: every reward_summary_info in the real captures has them.
+    from . import shop
+    return shop._empty_summary()
 
 
 _ITEM_TYPE_CARAT = 90

@@ -41,7 +41,11 @@ def command_info(full_state: dict, chara_info: dict, home_commands):
     turn = chara_info.get("turn")
     cache = full_state.get(PREVIEW_KEY)
     if isinstance(cache, dict) and cache.get("turn") == turn:
-        return copy.deepcopy(cache.get("commands") or []), False
+        commands = copy.deepcopy(cache.get("commands") or [])
+        changed = _song_params(full_state, chara_info, home_commands, commands)
+        if changed:
+            cache["commands"] = copy.deepcopy(commands)
+        return commands, changed
 
     rng = random.Random(f"{chara_info.get('single_mode_chara_id')}:{turn}")
     by_id = {c.get("command_id"): c for c in (home_commands or [])
@@ -70,61 +74,47 @@ def command_info(full_state: dict, chara_info: dict, home_commands):
         # Facility level feeds the token formula's base (S + F), so read the
         # level the screen is actually showing rather than assuming 1.
         level = (entry or {}).get("level") or 1
-        # THE BONUS-ONLY BREAKDOWN, not the combined total (home_info already
-        # carries that). Real capture proof (2026-08-16, a fresh real-account
-        # training screen where the client actually rendered the floating
-        # music-note badge): this facility's own params_inc_dec_info_array
-        # here held ONLY the training_bonus contribution for whichever of its
-        # stats has one active -- e.g. a facility whose home_info total was
-        # Speed +11 carried just {target_type:1, value:1} here, matching
-        # training_bonus_array's speed entry exactly, not the +11. Hardcoding
-        # this to [] (as it always was) starved the client of the ONE signal
-        # it needs to draw that badge at all -- the combined total alone
-        # can't be un-mixed back into "how much was bonus" client-side.
-        # target_type here follows home_info's own encoding (30 for skill
-        # points), so translate to training_bonus's native master_bonus index
-        # (6 for skill points) only for the lookup, per _MASTER_BONUS_INDEX.
-        #
-        # Scaled by the SAME friendship multiplier training_formula applies to
-        # this exact song bonus (user-reported 2026-08-16: the badge showed
-        # the raw bonus even when a rainbow was active, under-reporting what
-        # training actually grants). Reuses training_formula's own helper
-        # rather than recomputing the card-type/bond check here, so this can
-        # never drift from what calculate_training_gain does.
-        bonus_params = []
-        gl_bonus = grand_live.state(full_state).get("training_bonus") or {}
-        if any(gl_bonus.values()):
-            pos_to_sid = {c["position"]: c["support_card_id"]
-                         for c in chara_info.get("support_card_array", [])}
-            in_facility = [(pos_to_sid.get(p), smt._bond_of(chara_info, p)) for p in partners]
-            fte = training_formula.friendship_multiplier(
-                in_facility, served, grand_live.friendship_bonus_pct(full_state),
-                pure_passion_cards=smt._pure_passion_cards(chara_info))
-            for p in (entry or {}).get("params_inc_dec_info_array") or []:
-                # p.get("value") guards against a stat that's fully capped --
-                # home_info now carries those at value 0 (rather than omitted)
-                # so the result screen can show "in superb form" there, but
-                # that 0 must NOT be read here as "this facility has an active
-                # song bonus": the stat can't actually gain anything, so no
-                # badge should promise one.
-                if not p.get("value"):
-                    continue
-                tt = p.get("target_type")
-                key = "6" if tt == 30 else str(tt)
-                val = gl_bonus.get(key)
-                if val:
-                    bonus_params.append({"target_type": tt, "value": int(val * fte)})
         commands.append({
             "command_type": 1, "command_id": served,
             "performance_inc_dec_info_array": grand_live.token_preview(
                 cmd, _support_chara_ids(chara_info, partners), rainbow, rng,
                 facility_level=level,
-                supporter_count=_supporter_count(partners)),
-            "params_inc_dec_info_array": bonus_params,
+                supporter_count=_supporter_count(partners),
+                link_supporters=sum(1 for p in partners
+                                    if int(p or 0) in grand_live.link_chara_ids())),
+            "params_inc_dec_info_array": [],
         })
+    _song_params(full_state, chara_info, home_commands, commands)
     full_state[PREVIEW_KEY] = {"turn": turn,
                                      "commands": copy.deepcopy(commands)}
     return commands, True
+
+
+def _song_params(full_state: dict, chara_info: dict, home_commands, commands) -> bool:
+    """Fill each facility's params_inc_dec_info_array: what the songs add on
+    top of home_info's line (formula.bonus_params). The colour roll is cached
+    per turn; this is recomputed on every response, as official does (a song
+    bought mid-turn shows at once). Returns whether anything changed."""
+    from . import formula
+    by_id = {c.get("command_id"): c for c in (home_commands or []) if isinstance(c, dict)}
+    st = grand_live.state(full_state)
+    bonus = {formula.TARGET_SP if int(k) == 6 else int(k): int(v)
+             for k, v in (st.get("training_bonus") or {}).items() if v}
+    pct = grand_live.friendship_bonus_pct(full_state)
+    levels = _smt()._deck_support_card_levels(chara_info)
+    changed = False
+    for entry in commands:
+        home = by_id.get(entry.get("command_id"))
+        if not home or not home.get("is_enable", 1):
+            continue                 # no screen to compute from: keep the last
+        params = formula.bonus_params(
+            chara_info, home["command_id"], home.get("level") or 1,
+            home.get("training_partner_array") or [], levels,
+            bonus=bonus, friend_pct=pct) if (bonus or pct) else []
+        if params != entry.get("params_inc_dec_info_array"):
+            entry["params_inc_dec_info_array"] = params
+            changed = True
+    return changed
 
 
 def _support_chara_ids(chara_info: dict, positions) -> list:
@@ -140,7 +130,10 @@ def _support_chara_ids(chara_info: dict, positions) -> list:
     for pos in positions:
         card_id = by_pos.get(pos)
         if card_id:
-            out.append(int(card_id) // 100)
+            # The card's CHARACTER, from master -- not id // 100 (20009 is
+            # Bourbon 1026). `WIRE` 19,498/19,498 official token previews with
+            # the link +2 on Bourbon's and Light Hello's cards.
+            out.append(int(grand_live.support_card_chara(card_id) or 0))
     return out
 
 

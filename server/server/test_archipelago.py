@@ -57,15 +57,15 @@ assert ap.start_seed(V, "S2") and "marker" not in state.get_state(V), "a new see
 s = state.get_state(V)
 st = ap.ap_state(s)
 st["slot_data"] = {"maxed_supports": True, "goal": "rank_score", "goal_rank_score": 14000}
-ap.apply_item(s, ID["Scenario: Unity Cup"], "Friend")
+assert ap.apply_item(s, ID["Scenario: Unity Cup"], "Friend")  # the client reloads for it
 assert ap.unlocked_scenarios(s) == {1, 2}
 trainee = next(c for c in tables.TRAINEES if c not in tables.STARTING_TRAINEES)
 support = next(iter(tables.SSR_SUPPORTS))
-ap.apply_item(s, tables.TRAINEE_ITEM_BASE + trainee)
+assert ap.apply_item(s, tables.TRAINEE_ITEM_BASE + trainee)
 ap.apply_item(s, tables.SUPPORT_ITEM_BASE + support)
-ap.apply_item(s, ID["Progressive Speed Training"])
+assert not ap.apply_item(s, ID["Progressive Speed Training"])  # server-side: no re-login
 ap.apply_item(s, ID["Progressive Training Guard"])
-ap.apply_item(s, ID["Bad Mood Trap"])
+assert not ap.apply_item(s, ID["Bad Mood Trap"])
 mail = [(p["reward_type"], p["reward_id"]) for p in s[presents.PRESENT_BOX_KEY]["presents"]]
 assert (50, trainee) in mail and (51, support) in mail
 # tickets (0.16.0): the Nth ticket of a type mails the Nth card of that type in slot_data

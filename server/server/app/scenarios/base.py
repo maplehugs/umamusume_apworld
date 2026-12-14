@@ -283,6 +283,12 @@ class Scenario:
         Legends' 絆ゲージ上昇量アップ buffs). 0 by default."""
         return 0
 
+    def training_bond_gain(self, full_state: dict, chara_info: dict, pos, gain: int):
+        """One partner's bond gain from a training, conditions included, when
+        the scenario has measured it; None keeps the shared rule (`gain` plus
+        Charming)."""
+        return None
+
     def mood_change(self, full_state: dict, chara_info: dict, value: int) -> int:
         """The mood change an event effect actually applies, given the one it
         carries. Twinkle Legends' super motivation turns an up into an
@@ -828,6 +834,14 @@ class Scenario:
     # values, before Race Bonus.
     post_race_sp: dict | None = None
     finals_reward_base: dict | None = None
+    # 'Solid Showing' paying by the exact placing instead of one row:
+    # {rank: ((G1, G2/G3, other) stat, (G1, G2/G3, other) SP)}, before Race Bonus.
+    post_race_solid_by_rank: dict | None = None
+    # Director bond a goal race's result event pays (finals rounds excepted).
+    goal_race_director_bond: int = 0
+    # The Reporter's post-race coverage: (chance, win event id, loss event id,
+    # whether 2nd-5th can draw it). None = single_mode_team's shared guess.
+    reporter_coverage: tuple | None = None
     # {placement bucket: (top option's energy, (bottom's two coin-flip
     # branches))} for the voluntary race's result event; None means the shared
     # single_mode_team._POST_RACE_ENERGY. Only Trackblazer's differs.

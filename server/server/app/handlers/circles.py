@@ -74,7 +74,7 @@ from __future__ import annotations
 import logging
 import time
 
-from .. import social
+from .. import master_data, social
 from .. import state as state_store
 from . import directory, registry
 from ..result_codes import ResultCode, refuse
@@ -90,6 +90,7 @@ MAX_NAME_LEN = 20               # server-defined bounds, same spirit as
 MAX_COMMENT_LEN = 200           # user_profile.py's own name/comment caps
 # Real capture, load/index common_define: max_circle_scout_num 30.
 MAX_SCOUT = 30
+_CLUB_POINT_ITEM_ID = 134       # item_data category 161, "Club Points"
 
 
 def _ok(data: dict) -> dict:
@@ -1065,6 +1066,7 @@ def _donate(viewer_id, request_ids, item_counts) -> dict:
             return _refuse(ResultCode.CIRCLE_DONATE_FAILED)
 
     donations = []
+    club_points = 0
     for rid in request_ids:
         row = social.request_row(rid)
         if row is None or row["circle_id"] != circle["circle_id"] or row["received"]:
@@ -1075,8 +1077,18 @@ def _donate(viewer_id, request_ids, item_counts) -> dict:
             continue
         shop.add_item(full_state, row["item_id"], -number)
         donations.append(social.add_donation(circle["circle_id"], rid, viewer_id, number))
+        reward = master_data.query_one(
+            "SELECT request_reward FROM item_data WHERE id=?", (row["item_id"],))
+        club_points += number * ((reward["request_reward"] if reward else 0) or 0)
     if not donations:
         return _refuse(ResultCode.CIRCLE_NO_ITEM_REQUEST)
+    # The donor is paid Club Points: item_data.request_reward per item given
+    # (real donate 2026-11-17: 2 shoes at request_reward 5 -> add_item_list
+    # [{item_id 134, number 10}]).
+    summary = shop._empty_summary()
+    if club_points:
+        shop.add_item(full_state, _CLUB_POINT_ITEM_ID, club_points)
+        summary["add_item_list"].append({"item_id": _CLUB_POINT_ITEM_ID, "number": club_points})
     state_store.save_state(viewer_id, full_state)
     # +10 circle points PER DONATION (social.POINT_PER_DONATION), which is what
     # circle_ranking_this_month/get_ranking_top report. add_circle_point existed
@@ -1095,14 +1107,7 @@ def _donate(viewer_id, request_ids, item_counts) -> dict:
         "current_item_data_array": [
             {"item_id": iid, "number": shop.item_count(full_state, iid)}
             for iid, _n in wanted],
-        # The circle points are credited above; this is the ITEM payout to the
-        # donor, which the real server does not make for donating (the giver
-        # gives). Honestly empty rather than an invented reward -- and the
-        # response has nowhere to report circle points anyway: dump.cs's
-        # CircleItemRequestDonate*Response declares no such field, so the new
-        # total reaches the client through circle_ranking_this_month on the
-        # next room_enter/polling, which is where the circle screen reads it.
-        "reward_summary_info": {},
+        "reward_summary_info": summary,
     })
 
 
@@ -1155,7 +1160,7 @@ def handle_receive(payload: dict) -> dict:
     collected = social.collect_requests(viewer_id)
     if not collected:
         return _ok({"circle_item_donate_array": [], "circle_user_array": [],
-                    "reward_summary_info": {}})
+                    "reward_summary_info": shop._empty_summary()})
     full_state = state_store.get_state(viewer_id) or {}
     gained: dict = {}
     for d in collected:
@@ -1164,11 +1169,17 @@ def handle_receive(payload: dict) -> dict:
             shop.add_item(full_state, item_id, d["item_num"])
             gained[item_id] = gained.get(item_id, 0) + d["item_num"]
     state_store.save_state(viewer_id, full_state)
+    # The standard summary with the gains in add_item_list (real receive
+    # 2026-11-12: 2 shoes -> add_item_list [{item_id 1, number 2}]).
+    summary = shop._empty_summary()
+    summary["add_item_list"] = [{"item_id": i, "number": n} for i, n in gained.items()]
     return _ok({
         "circle_item_donate_array": collected,
-        "circle_user_array": social.members(circle["circle_id"]),
-        "reward_summary_info": {
-            "item_data_array": [{"item_id": i, "number": n} for i, n in gained.items()]},
+        # The DONORS as chat users ({viewer_id, leader_chara_id,
+        # leader_chara_dress_id, name} in the same capture), not member rows.
+        "circle_user_array": _chat_user_array(
+            list(dict.fromkeys(str(d["viewer_id"]) for d in collected))),
+        "reward_summary_info": summary,
     })
 
 

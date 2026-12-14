@@ -170,6 +170,15 @@ class UnityCup(Scenario):
         return preview.scout_placements(full_state, chara_info, turn, occupied)
 
     # -------------------------------------------------------------- training --
+    def training_gains(self, full_state, chara_info, command_id, facility_level, camp, partners):
+        # Same line as URA's; capture_06d26c 1273/1273 -- see ura/formula.py.
+        from ...handlers import single_mode_team as smt
+        from ..ura import formula as ura_formula
+        return ura_formula.home_gains(chara_info, command_id, facility_level, partners,
+                                      smt._support_card_levels(full_state),
+                                      smt._pure_passion_cards(chara_info),
+                                      smt._friendship_stacks(full_state))
+
     def training_failure_override(self, full_state, chara_info, command_id,
                                   partner_ids):
         return preview.training_failure_override(full_state, chara_info,

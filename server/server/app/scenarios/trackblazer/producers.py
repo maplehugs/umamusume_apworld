@@ -239,6 +239,12 @@ def year_end_tier(full_state: dict, chara_info: dict, turn: int) -> str | None:
 
 # The career's own closer, served after the third Climax leg's post-race beat.
 ENDING_BEAT = (203202, 1, 3)
+# ...and the one a career that did NOT finish first in the Climax standings
+# gets instead: 203201 "The Dream Goes On", all stats +10, +20 SP, no Radiant
+# Star (umamusu.wiki Game:Trackblazer). Corpus: 203201 on turn 78 in 70 of the
+# 1,645 careers that got there, +10 all. It used to be a 4% random pool roll
+# served ON TOP of 203202.
+ENDING_BEAT_LOST = (203201, 1, 3)
 ENDING_TURN = 78
 
 
@@ -321,6 +327,8 @@ BEAT_EFFECTS: dict = {
     203202: [{"type": "all_stats", "value": "+10"},
              {"type": "skill_points", "value": "+40"},
              {"type": "skill_hint", "skill_id": _RADIANT_STAR, "value": "+1"}],
+    203201: [{"type": "all_stats", "value": "+10"},
+             {"type": "skill_points", "value": "+20"}],
 }
 
 
@@ -367,7 +375,9 @@ def trackblazer_fixed_beats(ctx: CE.Ctx) -> list:
         out.append(_event(arm, 1, SEASONAL_TIMING, ctx,
                           effects=BEAT_EFFECTS.get(arm)))
     if _ending_due(ctx):
-        event_id, choices, timing = ENDING_BEAT
+        event_id, choices, timing = (
+            ENDING_BEAT if impl.climax_ranking(ctx.full_state) == 1
+            else ENDING_BEAT_LOST)
         out.append(_event(event_id, choices, timing, ctx,
                           effects=BEAT_EFFECTS.get(event_id)))
     return out
@@ -415,6 +425,8 @@ def _pool() -> dict:
         events, weights = {}, {}
         for key, ent in (raw.get("events") or {}).items():
             eid = int(key)
+            if eid == ENDING_BEAT_LOST[0]:
+                continue              # the lost-Climax ending, not a pool story
             events[eid] = {"story_id": int(ent["story_id"]),
                            "choices": [list(c) for c in ent.get("choices") or [[]]]}
             for t, hits in (ent.get("turn_hits") or {}).items():

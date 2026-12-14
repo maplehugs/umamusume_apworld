@@ -197,8 +197,12 @@ def handle_live_start(payload: dict) -> dict:
         # The Grand Live itself awards Girls' Legend U, which is why it is
         # excluded from the 18-song count the event before it gates on.
         if live_type == grand_live.GRAND_LIVE_TYPE:
-            grand_live.grant_free_song(full_state, grand_live.GIRLS_LEGEND_U_LIVE_ID,
-                                       chara_info=chara_info)
+            # Fallback only: "Our Song" already awarded one of the two.
+            if not set(grand_live.GIRLS_LEGEND_U_IDS) & set(
+                    grand_live.state(full_state).get("songs") or ()):
+                grand_live.grant_free_song(
+                    full_state, grand_live.girls_legend_u_id(full_state),
+                    chara_info=chara_info)
             # ...and unlocks it in the Concert Theater: master text_data 252
             # gives each arrangement its own condition -- 1036 "Put on a Grand
             # Concert", 1029 "Put on a special Grand Concert" (the >=18-song
@@ -206,7 +210,7 @@ def handle_live_start(payload: dict) -> dict:
             from ... import concerts
             song = concerts.on_scenario(
                 full_state,
-                "special_grand_concert" if result.get("great") else "grand_concert")
+                "special_grand_concert" if result.get("special") else "grand_concert")
         career["data"]["chara_info"] = chara_info
     # Leave the backstage state -- but into 5 ("chain still running"), NOT 1.
     # The capture's live_start response carries 5, because the Concert Ends beat
@@ -236,7 +240,7 @@ def handle_live_start(payload: dict) -> dict:
             data["chara_info"]["turn"] = live_turn
 
     end = _LIVE_END_EVENTS.get(live_type)
-    if live_type == grand_live.GRAND_LIVE_TYPE and result.get("great"):
+    if live_type == grand_live.GRAND_LIVE_TYPE and result.get("special"):
         end = _GRAND_FINALE_SPECIAL
     if end:
         event_id, story_id = end
@@ -306,8 +310,11 @@ def handle_reserve_square(payload: dict) -> dict:
     log.info("grand live reserve square %s -> %s (board %s)",
              square_id, st["reserve_square_id"], board)
     smt.state_store.save_state(viewer_id, full_state)
+    # `WIRE` 1,989/1,989 official replies are {live_data_set} alone, carrying
+    # the new reserve_square_id (the board unchanged).
+    chara_info = career["data"]["chara_info"]
     return {"response_code": 1, "data_headers": {"result_code": 1, "notifications": {}},
-            "data": {}}
+            "data": {"live_data_set": grand_live.build_live_data_set(full_state, chara_info)}}
 
 
 def handle_lottery_square(payload: dict) -> dict:

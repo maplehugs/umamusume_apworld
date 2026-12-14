@@ -47,6 +47,11 @@ import copy
 from .. import master_data
 
 HIDDEN_KEY = "directory_hidden_chara"
+# Finished careers that left the roster (trained_chara/remove, transfer/
+# exec_multi). missions/honors count careers off the roster, and a mission's
+# progress must not drop when its veteran is transferred.
+RETIRED_KEY = "retired_trained_chara"
+_RETIRED_DROP = ("race_result_list", "succession_chara_array", "support_card_list")  # bulk no mission reads
 PER_GROUP = 3
 _STARTER_MAX_ID = 6
 _SCENARIO_RECORD_MESSAGE_ID = 50
@@ -187,6 +192,8 @@ def retire(full_state: dict, roster: list, ids) -> tuple[list, list]:
         tcid = rec.get("trained_chara_id")
         if tcid not in doomed:
             continue
+        full_state.setdefault(RETIRED_KEY, []).append(
+            {k: copy.deepcopy(v) for k, v in rec.items() if k not in _RETIRED_DROP})
         if eligible(rec) and tcid in in_top:
             store.append(copy.deepcopy(rec))
             kept.append(tcid)

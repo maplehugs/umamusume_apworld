@@ -871,10 +871,12 @@ def duel_event_entry(stat_options: list, chara_info: dict | None = None,
 
 # choice_array[].select_icon -- the odds hint the client draws on each duel
 # option. Confirmed as the carrier from real captures of the duel event
-# (102001 / story 400001418), which use values 1-4 on an ascending-quality
-# scale (x < triangle < circle < double circle). We show three bands:
-#   p < 25%  -> 1 (x)      25-75% -> 3 (circle)      >= 75% -> 4 (double circle)
-DUEL_ICON_X, DUEL_ICON_CIRCLE, DUEL_ICON_DOUBLE = 1, 3, 4
+# (102001 / story 400001418), which use values 1-4. The scale is BEST-FIRST
+# (1 double circle, 2 circle, 3 triangle, 4 x): sending 1 for the worst odds
+# and 4 for the best drew them exactly swapped (player-reported: "X = big
+# advantage and double circle = big disadvantage"). Three bands:
+#   p < 25%  -> 4 (x)      25-75% -> 2 (circle)      >= 75% -> 1 (double circle)
+DUEL_ICON_X, DUEL_ICON_CIRCLE, DUEL_ICON_DOUBLE = 4, 2, 1
 
 
 _DUEL_SCALE = 100.0   # stat points that swing the duel from even to ~73%

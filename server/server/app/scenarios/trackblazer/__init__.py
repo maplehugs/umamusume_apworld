@@ -231,6 +231,18 @@ class Trackblazer(Scenario):
         return impl.career_route(chara_info)
 
     # -------------------------------------------------------------- training --
+    def training_gains(self, full_state, chara_info, command_id, facility_level, camp, partners):
+        # Same shared line as URA / Unity (ura/formula.py, 1273/1273 official);
+        # the old path read mood one step high and every card at max level.
+        # ponytail: no Trackblazer capture here, line assumed equal to the
+        # other four Global scenarios; re-check if one turns up.
+        from ...handlers import single_mode_team as smt
+        from ..ura import formula as ura_formula
+        return ura_formula.home_gains(chara_info, command_id, facility_level, partners,
+                                      smt._support_card_levels(full_state),
+                                      smt._pure_passion_cards(chara_info),
+                                      smt._friendship_stacks(full_state))
+
     def scale_training_preview(self, full_state, chara_info, command_id, params):
         """Fold the active shop buffs into the button the player reads.
 
@@ -328,7 +340,7 @@ class Trackblazer(Scenario):
         rival_win = (int(result_rank) == 1
                      and impl.is_rival_race(full_state, program_id, turn))
         if rival_win:
-            reward = impl.rival_win_reward(full_state, chara_info, program_id)
+            reward = impl.rival_win_reward(full_state, chara_info, program_id, turn)
             for stat in reward["stats"]:
                 cap = "max_wiz" if stat == "wiz" else f"max_{stat}"
                 chara_info[stat] = min(int(chara_info.get(stat) or 0)

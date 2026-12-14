@@ -61,7 +61,7 @@ PARTNER_KEY = "star_partner_chara_id"
 # Bumped when the card's shape changes, so stale cards published by an older
 # build are rebuilt instead of served with missing fields. Same convention as
 # trained_chara.ROSTER_VERSION.
-CARD_VERSION = 5
+CARD_VERSION = 6
 
 _ZERO_TIME = "0000-00-00 00:00:00"
 
@@ -99,6 +99,10 @@ def _summary_trained_chara(viewer_id, entry: dict) -> dict:
         if k in entry:
             out[k] = entry[k]
     out["factor_info_array"] = entry.get("factor_info_array") or []
+    # Every summary in the Nov 2026 Global replies (friend/index, circle/detail,
+    # pre_single_mode/index) carries these two as well.
+    out["skill_count"] = len(entry.get("skill_array") or [])
+    out["factor_extend_array"] = entry.get("factor_extend_array") or []
     return out
 
 

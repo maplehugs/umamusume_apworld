@@ -134,16 +134,33 @@ TOKEN_BASE_OTHER = 9
 TOKEN_MULT_TENTHS = (10, 11, 13, 15, 17, 20)   # indexed by C, capped at 5
 TOKEN_PER_LINK = 2             # flat, on top
 
-# Facility -> how its token colour is rolled (percentages, GameTora/kamigame's
-# empirical 100-trial table). command_id 101 speed / 102 power / 103 guts /
-# 105 stamina / 106 wisdom, matching the URA facility ids.
+# Facility -> how its token colour is rolled (percentages). One shape for all
+# five: the facility's own colour 65, its second 26, the other three 3 each.
+# `WIRE` ~3,900 official previews per facility (60 careers): own 64.6 / 63.5 /
+# 66.5 / 64.9 / 65.2, second 26.1 / 26.0 / 25.2 / 25.2 / 25.6, others 2.6-3.6.
+# command_id 101 speed / 102 power / 103 guts / 105 stamina / 106 wisdom.
 _TOKEN_DISTRIBUTION = {
-    101: ((DANCE, 65), (PASSION, 1), (VOCAL, 3), (VISUAL, 25), (MENTAL, 6)),
-    105: ((DANCE, 6), (PASSION, 56), (VOCAL, 33), (VISUAL, 2), (MENTAL, 3)),
-    102: ((DANCE, 4), (PASSION, 1), (VOCAL, 66), (VISUAL, 1), (MENTAL, 28)),
-    103: ((DANCE, 35), (PASSION, 6), (VOCAL, 3), (VISUAL, 55), (MENTAL, 1)),
-    106: ((DANCE, 0), (PASSION, 34), (VOCAL, 2), (VISUAL, 2), (MENTAL, 62)),
+    101: ((DANCE, 65), (PASSION, 3), (VOCAL, 3), (VISUAL, 26), (MENTAL, 3)),
+    105: ((DANCE, 3), (PASSION, 65), (VOCAL, 26), (VISUAL, 3), (MENTAL, 3)),
+    102: ((DANCE, 3), (PASSION, 3), (VOCAL, 65), (VISUAL, 3), (MENTAL, 26)),
+    103: ((DANCE, 26), (PASSION, 3), (VOCAL, 3), (VISUAL, 65), (MENTAL, 3)),
+    106: ((DANCE, 3), (PASSION, 26), (VOCAL, 3), (VISUAL, 3), (MENTAL, 65)),
 }
+# The SECOND colour of a friendship training is a flatter roll (first colour
+# excluded). Weights measured on official previews: speed n=1429, power 742,
+# wit 1245. Stamina/guts have no friendship card in the recorded deck: they
+# get the same shape (own 45, second 40, others 19), unverified.
+_TOKEN_SECOND = {
+    101: ((DANCE, 52), (PASSION, 20), (VOCAL, 17), (VISUAL, 45), (MENTAL, 17)),
+    105: ((DANCE, 19), (PASSION, 45), (VOCAL, 40), (VISUAL, 19), (MENTAL, 19)),
+    102: ((DANCE, 22), (PASSION, 19), (VOCAL, 40), (VISUAL, 27), (MENTAL, 32)),
+    103: ((DANCE, 40), (PASSION, 19), (VOCAL, 19), (VISUAL, 45), (MENTAL, 19)),
+    106: ((DANCE, 20), (PASSION, 36), (VOCAL, 18), (VISUAL, 26), (MENTAL, 47)),
+}
+# A link character standing as a cardless SUPPORTER pays the +2 only sometimes,
+# each on her own roll: `WIRE` official previews, 317/6238 with one link
+# supporter, 115/1106 with two (2 of them +4).
+TOKEN_LINK_SUPPORTER_RATE = 0.05
 TRAINING_COMMAND_IDS = (101, 105, 102, 103, 106)   # the capture's serve order
 # Summer-camp facility ids map back onto their base facility.
 CAMP_BASE = {601: 101, 602: 105, 603: 102, 604: 103, 605: 106}
@@ -210,11 +227,13 @@ LIVE_STATS_NORMAL = 3            # 0-2 songs
 # amount per concert. Capture 20260728_183307: 1st great 1000, 2nd normal 200,
 # 3rd great 5500, 4th great 6500. The rest have never been observed; they are
 # interpolated from those and are the numbers to replace first.
+# `WIRE` 240/240 official concerts (60 careers): great 1000 / 2000 / 5500 /
+# 6500, a plain success a tenth of that.
 LIVE_FANS = {
-    (1, True): 1000, (1, False): 200,      # 1st normal: KNOB (2nd's normal)
-    (2, True): 3000, (2, False): 200,      # 2nd great: KNOB (between 1000/5500)
-    (3, True): 5500, (3, False): 200,      # normal: KNOB
-    (4, True): 6500, (4, False): 200,      # normal: KNOB
+    (1, True): 1000, (1, False): 100,
+    (2, True): 2000, (2, False): 200,
+    (3, True): 5500, (3, False): 550,
+    (4, True): 6500, (4, False): 650,
 }
 
 # The Grand Concert's own reward tier -- user-supplied 2026-08-16. It does NOT
@@ -227,6 +246,13 @@ GRAND_CONCERT_STATS_SPECIAL = 15
 GRAND_CONCERT_STATS_NORMAL = 12
 GRAND_CONCERT_FANS_SPECIAL = 9000
 GRAND_CONCERT_FANS_NORMAL = 2000
+# Below the gate the Grand Concert is graded like the others: `WIRE` 60/60
+# official Grand Concerts -- 3+ songs since the 4th concert (Girls' Legend U
+# counts) is result_state 2, +12 all stats, 2000 fans (40); fewer is
+# result_state 1, +5, 200 fans (20). Both hint 210072. No recording reaches
+# the 18-song special version.
+GRAND_CONCERT_STATS_PLAIN = 5
+GRAND_CONCERT_FANS_PLAIN = 200
 # Gold/white pair, confirmed off skill_data (group_id 21007): 210071 "I Wanna
 # Win with You" is rarity=2, 210072 "On the Way to Our Dream" is rarity=1 --
 # same shape as Closer Together's pairs, so the grant looks its rarity up via
@@ -238,8 +264,14 @@ GRAND_CONCERT_SKILL_NORMAL = 210072
 # lesson-unlock event; Girls' Legend U is awarded by "Our Song" in late Senior
 # and pointedly does NOT count toward the 18-song gate that event itself gates.
 MAKE_DEBUT_LIVE_ID = 1006
-GIRLS_LEGEND_U_LIVE_ID = 1029
-FREE_LIVE_IDS = (MAKE_DEBUT_LIVE_ID, GIRLS_LEGEND_U_LIVE_ID)
+# Girls' Legend U is TWO songs: single_mode_live_live_data live_type 10 has
+# normal_music_id 1036 / special_music_id 1029. `WIRE` 58 of 58 careers
+# (traces 384-442, all under the gate): "Our Song" adds 1036, never 1029.
+# 1029 above the gate is master-only -- no recording reaches it.
+GIRLS_LEGEND_U_LIVE_ID = 1036
+GIRLS_LEGEND_U_SPECIAL_LIVE_ID = 1029
+GIRLS_LEGEND_U_IDS = (GIRLS_LEGEND_U_LIVE_ID, GIRLS_LEGEND_U_SPECIAL_LIVE_ID)
+FREE_LIVE_IDS = (MAKE_DEBUT_LIVE_ID,) + GIRLS_LEGEND_U_IDS
 
 # Song gates (Senior). Checked at the END of the named turn's command.
 SONG_GATE_GOLD_SKILL = (65, 16)     # early Nov, >=16 songs -> "Closer Together"
@@ -470,7 +502,11 @@ def _tier_for_segment(segment: int) -> int:
 # the 10 energy boards, 9 of them at tier 2+ -- (2/3)^9 = 3% if it were in the
 # pool -- so it is left out.
 _HINT_MAX_LEVEL = {1: 1, 2: 2, 3: 3}
-_ENERGY_MAX_GAIN = {1: 20, 2: 30, 3: 30}
+_ENERGY_MAX_GAIN = {1: 40, 2: 40, 3: 40}
+# ...corrected: every size is offered in every segment. `WIRE` 2,760 official
+# energy offers: +20 x1720, +30 x1002, +40 x38 (+30 281 times and +40 6 times
+# before the first concert) -- hence the weights.
+_ENERGY_WEIGHT = {20: 45, 30: 26, 40: 1}
 
 
 @functools.lru_cache(maxsize=1)
@@ -560,7 +596,8 @@ def _offered_squares(st, chara_info: dict | None) -> dict:
             if (_square_gain(_squares()[sid], GAIN_HINT) or [0, 0, 99])[2] <= _HINT_MAX_LEVEL[tier]
             and _hint_square_suits(_squares()[sid], chara_info)]
     energy = [sid for sid in _energy_squares()
-              if (_square_gain(_squares()[sid], GAIN_ENERGY) or [99])[0] <= _ENERGY_MAX_GAIN[tier]]
+              if (_square_gain(_squares()[sid], GAIN_ENERGY) or [99])[0] <= _ENERGY_MAX_GAIN[tier]
+              for _ in range(_ENERGY_WEIGHT.get(_square_gain(_squares()[sid], GAIN_ENERGY)[0], 1))]
     return {"single": single, "pair": pair, "hint": hint, "energy": energy}
 
 
@@ -912,6 +949,11 @@ def apply_square(st, chara_info: dict, square_id: int, rng=None) -> dict:
     if song:
         st["bought_songs"] = _bought_songs(st) + 1     # before _learn_song
         _learn_song(st, song)
+        if any(int(x.get("live_type") or 0) == GRAND_LIVE_TYPE
+               for x in (st.get("lives_done") or ())):
+            # No concert left to perform it: `WIRE` 28/28 official songs bought
+            # after the Grand Concert stay out of next_live_id_array.
+            st["pending_songs"] = [s for s in st["pending_songs"] if s != int(song)]
         result["song"] = song
         if st.get("techniques_since_song", 0) < _songs_needed(st):
             # A HELD song -- offered last segment, carried over the Live on the
@@ -927,8 +969,9 @@ def apply_square(st, chara_info: dict, square_id: int, rng=None) -> dict:
         st["segment_techniques"] = st.get("segment_techniques", 0) + 1
         st["techniques_since_song"] = st.get("techniques_since_song", 0) + 1
 
-    if st.get("reserve_square_id") == square_id:
-        st["reserve_square_id"] = 0
+    # `WIRE` 517/517 official lessons taken with a reservation up clear it,
+    # the 341 that bought a different square included.
+    st["reserve_square_id"] = 0
     st["board"] = _roll_board(st, r, chara_info)   # refreshes after every lesson
     return result
 
@@ -1001,14 +1044,16 @@ def grant_free_song(full_state: dict, live_id: int, turn: int = 0,
         have = _tokens(st)
         _set_tokens(st, {t: have.get(t, 0) + 10 for t in PERF_TYPES})
         ensure_board(st, chara_info=chara_info)
-    elif int(live_id) == GIRLS_LEGEND_U_LIVE_ID and chara_info is not None:
+    elif int(live_id) in GIRLS_LEGEND_U_IDS and chara_info is not None:
         # Girls' Legend U's Mastery Bonus is "All Stats +10" -- was granting
         # only the song itself (live-reported 2026-08-16). apply_square's own
         # GAIN_STAT path never runs for a free/event-granted song at all, so
         # this needed its own grant here, same as Make Debut!'s tokens above.
         event_engine.stash_not_up(full_state, _apply_stats(
-            chara_info, {s: 10 for s in
-                         ("speed", "stamina", "power", "guts", "wiz")}))
+            chara_info, {**{s: 10 for s in
+                            ("speed", "stamina", "power", "guts", "wiz")},
+                         # `WIRE` 58/58 "Our Song" acks: +10 all stats, +50 SP.
+                         "skill_point": 50}))
     return True
 
 
@@ -1095,7 +1140,8 @@ def _roll_token_types(command_id: int, rainbow: bool, rng=None) -> list:
     first = r.choices(types, weights=weights)[0]
     if not rainbow:
         return [first]
-    rest = [(t, w) for t, w in dist if t != first and w]
+    rest = [(t, w) for t, w in _TOKEN_SECOND[CAMP_BASE.get(command_id, command_id)]
+            if t != first and w]
     if not rest:
         return [first]
     second = r.choices([t for t, _ in rest], weights=[w for _, w in rest])[0]
@@ -1103,10 +1149,14 @@ def _roll_token_types(command_id: int, rainbow: bool, rng=None) -> list:
 
 
 def token_preview(command_id: int, support_chara_ids=(), rainbow: bool = False,
-                  rng=None, facility_level: int = 1, supporter_count: int = 0) -> list:
+                  rng=None, facility_level: int = 1, supporter_count: int = 0,
+                  link_supporters: int = 0) -> list:
     """performance_inc_dec_info_array for one facility. Both colours of a
     rainbow training carry the SAME value (capture-verified)."""
     value = token_gain(command_id, support_chara_ids, facility_level, supporter_count)
+    for _ in range(int(link_supporters or 0)):       # each rolls her own
+        if (rng or random).random() < TOKEN_LINK_SUPPORTER_RATE:
+            value += TOKEN_PER_LINK
     return [{"performance_type": t, "value": value}
             for t in _roll_token_types(command_id, rainbow, rng)]
 
@@ -1223,7 +1273,15 @@ def countable_songs(full_state: dict) -> int:
     """The count the 16/18-song gates use. Girls' Legend U is excluded -- it is
     awarded by the very event the 18-count gates."""
     return len([s for s in (state(full_state).get("songs") or ())
-                if s != GIRLS_LEGEND_U_LIVE_ID])
+                if s not in GIRLS_LEGEND_U_IDS])
+
+
+def girls_legend_u_id(full_state: dict) -> int:
+    """Which Girls' Legend U "Our Song" awards: the special arrangement at the
+    Grand Concert's song gate, the ordinary one below it."""
+    if countable_songs(full_state) >= GRAND_CONCERT_SONG_GATE:
+        return GIRLS_LEGEND_U_SPECIAL_LIVE_ID
+    return GIRLS_LEGEND_U_LIVE_ID
 
 
 def perform_live(full_state: dict, chara_info: dict, turn: int) -> dict:
@@ -1245,11 +1303,15 @@ def perform_live(full_state: dict, chara_info: dict, turn: int) -> dict:
     songs = len(st.get("pending_songs") or ())
     techniques = st.get("segment_techniques", 0)
     skill = None
+    special = False
     if live_type == GRAND_LIVE_TYPE:
-        great = countable_songs(full_state) >= GRAND_CONCERT_SONG_GATE
-        stat_gain = GRAND_CONCERT_STATS_SPECIAL if great else GRAND_CONCERT_STATS_NORMAL
-        fans = GRAND_CONCERT_FANS_SPECIAL if great else GRAND_CONCERT_FANS_NORMAL
-        skill = GRAND_CONCERT_SKILL_SPECIAL if great else GRAND_CONCERT_SKILL_NORMAL
+        special = countable_songs(full_state) >= GRAND_CONCERT_SONG_GATE
+        great = special or songs >= GREAT_SUCCESS_SONGS
+        stat_gain = (GRAND_CONCERT_STATS_SPECIAL if special else
+                     GRAND_CONCERT_STATS_NORMAL if great else GRAND_CONCERT_STATS_PLAIN)
+        fans = (GRAND_CONCERT_FANS_SPECIAL if special else
+                GRAND_CONCERT_FANS_NORMAL if great else GRAND_CONCERT_FANS_PLAIN)
+        skill = GRAND_CONCERT_SKILL_SPECIAL if special else GRAND_CONCERT_SKILL_NORMAL
     else:
         great = songs >= GREAT_SUCCESS_SONGS
         stat_gain = LIVE_STATS_GREAT if great else LIVE_STATS_NORMAL
@@ -1284,7 +1346,8 @@ def perform_live(full_state: dict, chara_info: dict, turn: int) -> dict:
     # includes everything _learn_song has added up through this segment).
     st.setdefault("lives_done", []).append(
         {"live_type": live_type, "result_state": result_state,
-         "song_ids": sorted(activated), "songs_owned": len(st.get("songs") or ())})
+         "song_ids": sorted(activated), "songs_owned": len(st.get("songs") or ()),
+         "special": special})
     # ANY success raises every token cap. The STAT caps do not move: the
     # capture's max_speed..max_wiz are unchanged across all four Great
     # Successes (they move only on the turn-31/55 inheritance turns). This used
@@ -1307,6 +1370,7 @@ def perform_live(full_state: dict, chara_info: dict, turn: int) -> dict:
     st["techniques_since_song"] = 0
 
     return {"live_type": live_type, "result_state": result_state, "great": great,
+            "special": special,
             "songs": songs, "techniques": techniques, "skill_point": sp,
             "stat_gain": stat_gain, "activated": activated}
 
@@ -1381,7 +1445,10 @@ def settle_lives(full_state: dict) -> bool:
     st["token_cap"] = min(MAX_TOKEN_CAP,
                           st.get("token_cap", START_TOKEN_CAP) + TOKEN_CAP_PER_LIVE)
     st["raise_cap_after_turn"] = 0
-    _set_tokens(st, _tokens(st))           # re-clamp (the cap only ever grows)
+    # `WIRE` 240/240 official "New Supporters!" acks: every cap +50 AND every
+    # token +10 (gl_beats.py).
+    have = _tokens(st)
+    _set_tokens(st, {t: have.get(t, 0) + 10 for t in PERF_TYPES})
     st["lives_settled"] = int(st.get("lives_settled") or 0) + 1
     return True
 

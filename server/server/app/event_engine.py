@@ -256,6 +256,41 @@ def _load():
                 add(_CHARA_INDEX, cid, e)
 
 
+# Master Trainer (shared story suffix 500; every trainee page lists it as ONE
+# outcome: her stat +10 and Practice Perfect). `WIRE` 53 official Grand Live
+# careers (52 Daiwa Scarlet, 1 other): select_index 1 = the stat alone, 2 = stat
+# + Practice Perfect; 13 of 37 through turn 23, 0 of 16 from turn 27 on
+# (p ~ 0.004 against one flat rate; no link to mood or held conditions). KNOB:
+# the chance, and the last turn it can land (24 = end of the junior year; 78
+# makes it flat, 13 of 53 = 0.25).
+_MASTER_TRAINER_SUFFIX = 500
+_MASTER_TRAINER_CHANCE = 13 / 37
+_MASTER_TRAINER_LAST_TURN = 24
+
+
+def _master_trainer(event: dict) -> dict:
+    """The page's single outcome as the two the server rolls. A copy: the
+    cached event is shared."""
+    choices = event.get("choices") or []
+    effects = choices[0].get("effects") if len(choices) == 1 else None
+    if not effects or not any(e.get("type") == "condition" for e in effects):
+        return event
+    plain = [e for e in effects if e.get("type") != "condition"]
+    choice = {k: v for k, v in choices[0].items() if k != "effects"}
+    choice.update(outcomes=[plain, effects], random_either=True,
+                  probs=[1 - _MASTER_TRAINER_CHANCE, _MASTER_TRAINER_CHANCE],
+                  rare_until_turn=_MASTER_TRAINER_LAST_TURN)
+    return dict(event, choices=[choice])
+
+
+def _branch_probs(choice: dict, chara_info: dict | None):
+    """A choice's branch odds; past `rare_until_turn` only its first outcome."""
+    last = choice.get("rare_until_turn")
+    if last and int((chara_info or {}).get("turn") or 0) > last:
+        return [1] + [0] * (len(choice.get("outcomes") or [0]) - 1)
+    return choice.get("probs")
+
+
 # ---- story_id decoding ------------------------------------------------------
 # support-card event: story_id = 800000000 + card_id*1000 + index
 # character event:    story_id = 500000000 + chara_id*1000 + index
@@ -273,6 +308,13 @@ def _chara_of(story_id: int):
 
 
 def resolve(story_id: int, title: str | None, trainee_card_id=None) -> dict | None:
+    ev = _resolve(story_id, title, trainee_card_id)
+    if ev and _chara_of(story_id) is not None and story_id % 1000 == _MASTER_TRAINER_SUFFIX:
+        return _master_trainer(ev)
+    return ev
+
+
+def _resolve(story_id: int, title: str | None, trainee_card_id=None) -> dict | None:
     """Find the event for a story_id, by (source id, normalized title).
 
     Preference order: GameTora dump (the richer, user-preferred source) first,
@@ -751,10 +793,10 @@ def _encode_effect(eff: dict, chara_info: dict | None = None, default_char_id=No
             return _G(5, char_id, abs(v))
         return _G(4 if v >= 0 else 35, char_id, abs(v))
     if t == "performance":
-        # Grand Live Performance Points, one category: display 1 with the
-        # category's ParameterType (grand_live._PERF_WIRE_TARGET).
-        target = {1: 77, 2: 79, 3: 78, 4: 80, 5: 81}.get(int(eff.get("perf") or 0), 0)
-        return _G(1, target, abs(_parse_value(eff.get("value"), 20)))
+        # Grand Live Performance Points, one category: display 23 with the
+        # category 1..5 itself. Official get_choice_reward, 45/45 rows: 202053
+        # is {23, 2 Passion, 20} / {23, 5 Mental, 20}, 202054's is {23, 2, 20}.
+        return _G(23, int(eff.get("perf") or 0), abs(_parse_value(eff.get("value"), 20)))
     if t == "npc_bond":
         # A SCENARIO NPC's bond (the Reporter, the Director, Meek). They have no
         # support card, so they can't go through the deck lookup above -- their
@@ -768,6 +810,8 @@ def _encode_effect(eff: dict, chara_info: dict | None = None, default_char_id=No
     if t == "fans":
         return _G(DISPLAY_FANS, abs(_parse_value(eff.get("value"))))
     if t in ("skill_hint", "obtain_skill"):
+        if not _skill_exists(eff.get("skill_id")):
+            return None
         return _G(6, eff.get("skill_id") or 0, abs(_parse_value(eff.get("value"), 1)))
     if t == "skill_hint_or":
         # PREVIEW ONLY (the commit path resolves the set to one alternative
@@ -1048,7 +1092,7 @@ def _choice_branch_index(choice: dict, chara_info: dict | None) -> int:
     """
     resolved = resolve_segments(choice, chara_info)
     groups = _choice_effect_groups(resolved)
-    branch = (_roll_branch(resolved.get("probs"), len(groups))
+    branch = (_roll_branch(_branch_probs(resolved, chara_info), len(groups))
               if len(groups) > 1 else 0)
     return _branch_offset(choice, chara_info) + branch + 1
 
@@ -1480,7 +1524,10 @@ def _apply_effects(chara_info: dict, effects: list, default_char_id=None,
             # only sometimes grant the condition itself (live-reported ~10%).
             # Modeled here rather than per-event so it holds wherever the
             # condition is offered.
-            if cond == _FAST_LEARNER_CONDITION and random.random() >= _FAST_LEARNER_CHANCE:
+            # An explicit `chance` on the effect replaces this default: the
+            # event's own measured odds (see below).
+            if cond == _FAST_LEARNER_CONDITION and eff.get("chance") is None \
+                    and random.random() >= _FAST_LEARNER_CHANCE:
                 continue
             # Practice Perfect is NOT a single global chance -- it varies per
             # event (user-confirmed 2026-08-16): a support card's non-random
@@ -1497,9 +1544,15 @@ def _apply_effects(chara_info: dict, effects: list, default_char_id=None,
             # uses: guaranteed unless this choice is a random_either
             # (handled by _choice_effect_groups/apply_choice) or the effect
             # carries an explicit `chance`, per skill_hint/heal_status below.
+            # `chance` holds for ANY condition: an event that pays its stats
+            # every time and the condition sometimes, under ONE select_index.
+            # `WIRE` 60 official Grand Live careers, data in gametora/:
+            # Looking Good -> Hot Topic 13 of 39 (either option; chance 0.33).
+            # Where the official server uses a second select_index instead, the
+            # data carries outcomes + probs: A Dream? A Spell? Or a Revelation?
+            # (Fast Learner 6 of 23), Lovely Racing Weather (35 / 15 of 50).
             chance = eff.get("chance")
-            if cond == _COND_PRACTICE_PERFECT and chance is not None \
-                    and random.random() >= float(chance):
+            if chance is not None and random.random() >= float(chance):
                 continue
             if cond:
                 single_mode_events.add_condition(chara_info, cond)
@@ -1594,6 +1647,19 @@ def _apply_bond(chara_info: dict, char_id, amount: int, source_card_id=None) -> 
                     if c.get("support_card_id") == source_card_id), pos)
     if pos is None:
         return
+    if amount > 0:
+        # `WIRE` official Grand Live events, 1,000+ card bond gains: Charming
+        # +2 (5/7/10 -> 7/9/12), Hot Topic +2 on the friend card only (normal
+        # cards stay 5/7 under it). Charming on the friend card is the
+        # training rule, unrecorded in an event.
+        card = next((c.get("support_card_id") for c in chara_info.get("support_card_array") or ()
+                     if c.get("position") == pos), 0)
+        row = master_data.query_one(
+            "SELECT support_card_type FROM support_card_data WHERE id=?", (card,))
+        if conditions.has(chara_info, conditions.CHARMING):
+            amount += 2
+        if row and row["support_card_type"] != 1 and conditions.has(chara_info, conditions.HOT_TOPIC):
+            amount += 2
     for e in chara_info.get("evaluation_info_array") or ():
         if isinstance(e, dict) and e.get("target_id") == pos:
             e["evaluation"] = max(0, min(100, e.get("evaluation", 0) + amount))
@@ -1607,6 +1673,10 @@ def _apply_npc_bond(chara_info: dict, target_id, amount: int) -> None:
     is absent -- that means the NPC hasn't been unlocked yet."""
     if not target_id:
         return
+    # `WIRE` official Grand Live events: Hot Topic +2 on every Director /
+    # Reporter gain (4->6 69/70, 5->7, 7->9, 15->17), Charming nothing (20/20).
+    if amount > 0 and conditions.has(chara_info, conditions.HOT_TOPIC):
+        amount += 2
     for e in chara_info.get("evaluation_info_array") or ():
         if isinstance(e, dict) and e.get("target_id") == target_id:
             e["evaluation"] = max(0, min(100, e.get("evaluation", 0) + amount))
@@ -1726,6 +1796,15 @@ def card_hint_open(chara_info: dict, skill_id, learned=()) -> bool:
             and skill_hint_level(chara_info, skill_id) < MAX_SKILL_HINT_LEVEL)
 
 
+@functools.lru_cache(maxsize=None)
+def _skill_exists(skill_id) -> bool:
+    """The event data is GameTora's, which runs ahead of Global: five Global
+    cards hint 202992, a skill this region's master does not have yet. A hint
+    for it is a row the client cannot draw, so it is not given or previewed."""
+    return bool(skill_id) and master_data.query_one(
+        "SELECT 1 FROM skill_data WHERE id=?", (int(skill_id),)) is not None
+
+
 def _apply_skill_hint(chara_info: dict, skill_id, level: int) -> None:
     """Raise a hint keyed by the skill's REAL (group_id, rarity).
 
@@ -1736,7 +1815,7 @@ def _apply_skill_hint(chara_info: dict, skill_id, level: int) -> None:
     granted the white one instead (Prepared to Pass, 200582); a card whose
     branch can hand out either of the pair could never give the gold half.
     See master_data.skill_tip_key."""
-    if not skill_id:
+    if not _skill_exists(skill_id):
         return
     group_id, rarity = master_data.skill_tip_key(skill_id)
     tips = chara_info.setdefault("skill_tips_array", [])
@@ -1783,7 +1862,7 @@ def apply_choice(chara_info: dict, event: dict, choice_number: int,
                             "%s outcomes; re-rolling", choice_number, branch, len(groups))
                 picked = None
         if picked is None:
-            picked = _roll_branch(choice.get("probs"), len(groups))
+            picked = _roll_branch(_branch_probs(choice, chara_info), len(groups))
         effects = groups[picked]
     else:
         effects = groups[0]
@@ -1917,6 +1996,11 @@ def seasonal_event(kind: str, card_id, context: dict | None = None) -> dict | No
             # (_apply_npc_bond) keys off target_id, the preview icon
             # (_encode_effect's npc_bond branch) keys off chara_id.
             base_effects = [{"type": "npc_bond", "target_id": 103, "chara_id": 9003,
+                             "value": "+5"}] + base_effects
+        elif (context or {}).get("scenario_id") == 3:
+            # Grand Live: the DIRECTOR, +5 -- `WIRE` 123/123 official top
+            # options below her cap (7 under Hot Topic, see _apply_npc_bond).
+            base_effects = [{"type": "npc_bond", "target_id": 102, "chara_id": 9002,
                              "value": "+5"}] + base_effects
         no_cure = list(base_effects)
         with_cure = base_effects + [{"type": "heal_status"}]
