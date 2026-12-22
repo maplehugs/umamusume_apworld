@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.3
+Server only.
+- Archipelago: connecting to a room on archipelago.gg could fail on Windows
+  with "did not receive a valid HTTP response". The secure connection failed
+  first (Python only trusts the certificates Windows has already cached) and
+  the retry without TLS hid the reason. The server now ships its own
+  certificate list, and the panel shows the error of the secure attempt.
+
 ## 0.18.2
 Server only. Fixes from a full run's bug list (thanks WgGrizzy):
 - Trackblazer: the Twinkle Star Climax froze on its second race. The result

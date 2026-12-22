@@ -20,6 +20,7 @@ import time
 import uuid
 
 from websockets.sync.client import connect
+from websockets.exceptions import WebSocketException
 
 from .. import accounts, config, region
 from .. import archipelago
@@ -90,6 +91,19 @@ def _run_forever() -> None:
         time.sleep(RETRY_SECONDS)
 
 
+def _tls_context() -> ssl.SSLContext:
+    """The system's CAs plus certifi's. On Windows Python only sees the roots
+    Windows has already cached, so a Let's Encrypt host (archipelago.gg) can
+    fail verification on a machine that never fetched that root."""
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+        ctx.load_verify_locations(certifi.where())
+    except Exception:  # no certifi (old venv): the system store alone
+        pass
+    return ctx
+
+
 class _Session:
     def __init__(self, host, slot, password):
         self.cfg = (host, slot, password)
@@ -108,14 +122,17 @@ class _Session:
         last = None
         for url in urls:
             try:
-                ctx = ssl.create_default_context() if url.startswith("wss://") else None
+                ctx = _tls_context() if url.startswith("wss://") else None
                 with connect(url, ssl=ctx, max_size=16 * 1024 * 1024, open_timeout=10) as ws:
                     self.ws = ws
                     _status("connecting", url)
                     self._loop()
                     return
-            except (OSError, ssl.SSLError) as exc:
-                last = exc
+            except (OSError, ssl.SSLError, WebSocketException) as exc:
+                # Keep the wss error: the ws:// retry against a TLS room only
+                # says "did not receive a valid HTTP response" and hid the real
+                # cause (Discord 2026-12-18, archipelago.gg room).
+                last = last or exc
         raise ConnectionError(f"cannot reach {self.host}: {last}")
 
     def _loop(self):
