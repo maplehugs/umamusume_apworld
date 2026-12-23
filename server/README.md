@@ -1,6 +1,6 @@
 # UmaPS
 
-UmaPS with Archipelago support. Based on [UmamusumePS](https://github.com/systemless10/UmamusumePS) by systemless10, licensed AGPL-3.0 like the original; see [Archipelago](#archipelago) below. The apworld, setup guide and the required `umapd_archipelago.dll` game plugin live in [maplehugs/umamusume_apworld](https://github.com/maplehugs/umamusume_apworld).
+UmaPS with Archipelago support, licensed AGPL-3.0 (credits in the [main README](../README.md)); see [Archipelago](#archipelago) below. The apworld, setup guide and the required `umapd_archipelago.dll` game plugin live in [maplehugs/umamusume_apworld](https://github.com/maplehugs/umamusume_apworld).
 
 A working, feature rich private server implementation for the Global and JP version of Umamusume: Pretty Derby. 
 
@@ -76,7 +76,7 @@ Most PvP modes and limited time events are not implemented (and probably won't e
 
 ## Archipelago
 
-This fork of [UmamusumePS](https://github.com/systemless10/UmamusumePS) by systemless10 is an [Archipelago](https://archipelago.gg) multiworld server. Like the rest of the project it is licensed AGPL-3.0. Seeds are generated with the apworld at [maplehugs/umamusume_apworld](https://github.com/maplehugs/umamusume_apworld), which also has the setup guide.
+This is an [Archipelago](https://archipelago.gg) multiworld server. Seeds are generated with the apworld at [maplehugs/umamusume_apworld](https://github.com/maplehugs/umamusume_apworld), which also has the setup guide.
 
 There is no switch: every account plays Archipelago (URA only until the multiworld sends a scenario, no scouting). Set the room in the admin panel's **Archipelago** window, or in `client_config.json`:
 

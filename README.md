@@ -6,10 +6,11 @@ played on a private server that does the game side.
 **Website: [uma.5maple.com](https://uma.5maple.com)** (download, setup guide,
 YAML builder, bug reports) · **Trailer: [YouTube](https://youtu.be/2LHajuQtX-Y)**
 
+**Honors to systemless10**: this server grew out of their UmamusumePS. Rip repo.
+
 Everything you need is in this repo:
 
-- [`server/`](server/README.md): the private server, [UmamusumePS](https://github.com/systemless10/UmamusumePS)
-  by systemless10 with Archipelago support added, and its web panel.
+- [`server/`](server/README.md): the private server and its web panel.
 - [`apworld/`](apworld/): the world Archipelago generates seeds with.
 - [`source_code_dll/`](source_code_dll/README.md): `umapd_archipelago.dll`, the
   Hachimi Edge plugin the game needs to pick up what the server changes.
@@ -41,9 +42,9 @@ panel's **Download logs** button).
    Python 3.11+ and sets up the rest the first time. Leave its window open; the
    web panel opens at <http://localhost:8189>.
 2. **Point the game at it**: easiest is the panel's Archipelago > Game setup > **Fix** button, which installs everything
-   ([docs/setup.md](docs/setup.md#2-point-the-game-at-the-server)); by hand: install Hachimi Edge, UmamusumePS's
-   `hachimi_redirect.dll` plugin **and `umapd_archipelago.dll` from the
-   [releases](../../releases/latest) (required)**, then set the redirect server to
+   ([docs/setup.md](docs/setup.md#2-point-the-game-at-the-server)); by hand: install Hachimi Edge and
+   the `hachimi_redirect.dll` **and `umapd_archipelago.dll` plugins from the
+   [releases](../../releases/latest) (both required)**, then set the redirect server to
    `https://127.0.0.1:8443` in the Hachimi menu
    ([steps](server/README.md#plugin-install)). Start the game and create an account.
 3. **Install the world** (whoever generates the seed): download
@@ -101,7 +102,6 @@ never renumber an id.
 
 ## License
 
-- `server/` is UmamusumePS by systemless10 with Archipelago support added,
-  licensed [AGPL-3.0](server/LICENSE) like the original.
-- `apworld/` and `source_code_dll/` are by Maple, also licensed
-  [AGPL-3.0](LICENSE), so the whole repo is under one license.
+The whole repo is licensed [AGPL-3.0](LICENSE). `server/` keeps the license of
+the project it grew out of ([server/LICENSE](server/LICENSE)); `apworld/` and
+`source_code_dll/` are by Maple.
