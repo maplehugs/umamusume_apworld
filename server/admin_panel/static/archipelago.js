@@ -48,6 +48,12 @@ function apPage(settings) {
       ${FIELDS.map(([k, label, help]) => `<div class="ed-row"><label style="flex:1">${esc(label)}<span class="faint" style="font-size:11px">${esc(help)}</span></label>
         <input class="wide" data-k="${k}" type="${k.endsWith("password") ? "password" : "text"}" value="${esc(settings[k] ?? "")}"></div>`).join("")}
       <div class="row"><span class="grow"></span><button class="btn primary sm" type="button" data-a="save">${icon("save")} Save</button></div></div>`)}
+    ${apSec("Error reports", `<div class="ap-panel ap-col">
+      <label class="check"><input type="checkbox" id="ap-auto-report"> Send error reports automatically</label>
+      <div class="faint ap-small">Off unless you tick it. When the game freezes or the server fails, the server sends the
+        error, the end of its log, the end of the game's log (Player.log) and the server version to the developer's inbox
+        at uma.5maple.com. Your player name, account id, room, passwords and the user name in folder paths are taken out
+        first. The last report sent stays in <code>server/logs/last-report.json</code>, so you can read it.</div></div>`)}
     ${apSec("Permanent buffs", `<div class="ap-panel" id="ap-permanent"></div>`)}
     ${apSec("Traps and boons", `
       <div class="faint ap-small ap-gap">Spent when a career gets to its final race (any placing). A career given up or lost before then hands them back for the next one; each kind applies once per career and a duplicate waits.</div>
@@ -140,6 +146,7 @@ export const archipelagoWin = {
       keepScroll(body.querySelector(".pane-scroll"), () => {
         renderFirstRun(r);
         renderProblems(r);
+        $("#ap-auto-report").checked = !!r.auto_report;
         renderStatus(r);
         renderApTracker(r);
         renderApEffects(r);
@@ -357,6 +364,13 @@ export const archipelagoWin = {
     });
     body.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.target.id === "ap-hint-item") askHint(body.querySelector('[data-a="hint"]'));
+    });
+    body.addEventListener("change", async (e) => {
+      const box = e.target;
+      if (box.id !== "ap-auto-report") return;
+      const r = await act(box, "Saving", () => call("archipelago.auto_report", { on: box.checked }, GL),
+        box.checked ? "Error reports are on" : "Error reports are off");
+      if (r) render(r); else box.checked = !box.checked;
     });
     // Remember which sections and tracker groups are folded.
     body.addEventListener("toggle", (e) => {

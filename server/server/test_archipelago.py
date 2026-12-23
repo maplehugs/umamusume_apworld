@@ -241,6 +241,7 @@ sess._handle({"cmd": "PrintJSON", "type": "CommandResult", "data": [{"text": "no
 import json  # noqa: E402
 assert json.loads((tmp / "status.json").read_text())["room"]["last_reply"] == "not enough points"
 # Team Trials with no team formed yet: the best umas owned race, no refusal
+dispatch.handle_decoded("load/index", {"viewer_id": L}, None)   # the client learns that team at login
 r = dispatch.handle_decoded("team_stadium/opponent_list", {"viewer_id": L}, None)
 assert r["data_headers"]["result_code"] == 1 and r["data"]["opponent_info_array"], r["data_headers"]
 from app.handlers import team_stadium as ts  # noqa: E402
@@ -294,4 +295,42 @@ assert all(ap._row_key(r) == ap._row_key(d) for r, d in zip(a, ap.LADDER_ROWS))
 # a seed from before Grand Masters has four scenarios: its all_scenarios goal must not wait for a fifth
 assert ap.seed_scenarios({"slot_data": {}}) == (1, 2, 3, 4)
 assert ap.seed_scenarios({"slot_data": {"scenarios": [1, 2, 3, 4, 5]}}) == (1, 2, 3, 4, 5)
+# ---- Error reports: a freeze is noticed at login; it leaves only with the setting on, without private data
+import http.server, json, threading, time  # noqa: E401,E402
+from app import problems  # noqa: E402
+got = []
+class _Inbox(http.server.BaseHTTPRequestHandler):  # noqa: E302
+    def do_POST(self):
+        got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        self.send_response(200); self.end_headers(); self.wfile.write(b"{}")  # noqa: E702
+    def log_message(self, *a): pass  # noqa: E301,E704
+inbox = http.server.HTTPServer(("127.0.0.1", 0), _Inbox)
+threading.Thread(target=inbox.serve_forever, daemon=True).start()
+problems._API = f"http://127.0.0.1:{inbox.server_port}/"
+problems._LOGS, problems._path = tmp, lambda: tmp / "problems.json"
+ap.hachimi_dir = lambda: tmp
+SECRETS = ("Nickname", "hunter2", "123456789012", "somebody", "archipelago.gg")
+(tmp / "server.log").write_text(
+    "first line\n x | client_config.json reloaded: {'archipelago_password': 'hunter2'}\n"
+    " x | archipelago: connected as Nickname to archipelago.gg:1\n"
+    " x | REQUEST user/change_name payload={'viewer_id': 123456789012, 'name': 'Nickname', 'password': \"hunter2\", 'current_turn': 31}\n"
+    " x | open /home/somebody/uma and C:\\Users\\somebody\\uma\n")
+FROZE = ("NullReferenceException: Object reference not set\nGallop.RaceView.Play (System.Int32 a) [0x0]\n"
+         "UnityEngine.SetupCoroutine.InvokeMoveNext (x)\n")
+for on in (False, True, True):  # off: only the panel says it; on: sent, the same error once
+    config.load = lambda on=on: {"auto_report": on}
+    (tmp / "umapd_froze.log").write_text(FROZE)
+    dispatch.handle_decoded("tool/start_session", {"viewer_id": 987654321098}, None)
+    time.sleep(0.5)
+    assert not (tmp / "umapd_froze.log").exists() and len(got) == on, (on, len(got))
+assert problems.recent()[-1]["detail"] == "NullReferenceException: Object reference not set at Gallop.RaceView.Play", problems.recent()[-1]
+sent = json.dumps(got)
+assert "'current_turn': 31" in got[0]["server_log"] and "RaceView" in got[0]["player_log"]
+assert not [s for s in SECRETS if s in sent], sent
+try:  # a crash carries its traceback
+    raise KeyError("boom")
+except KeyError as ex:
+    problems.record("single_mode/x", "crash", repr(ex))
+time.sleep(0.5)
+assert "KeyError" in got[1]["body"] and len(got) == 2
 print("archipelago self-check: ok")

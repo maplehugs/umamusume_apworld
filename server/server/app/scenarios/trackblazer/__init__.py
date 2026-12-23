@@ -320,6 +320,14 @@ class Trackblazer(Scenario):
         return shop.fan_bonus_pct(impl.state(full_state),
                                   int(chara_info.get("turn") or 1))
 
+    def race_field_for(self, viewer_id, chara_info, program_id, count):
+        """The three Climax legs run the 15 rivals of the standings screen."""
+        if int(chara_info.get("turn") or 0) not in impl.CLIMAX_RACE_GROUPS:
+            return None
+        from ...handlers import single_mode_team as smt
+        full_state = smt.state_store.get_state(viewer_id) or {}
+        return impl.climax_race_field(full_state, chara_info, program_id, count)
+
     def on_race_result(self, full_state, chara_info, race_ctx, result_rank):
         """Bank a finished race: both currencies, the Climax leg if this was
         one, the Rival Race win reward, and the post-race shop offer roll."""
@@ -332,11 +340,18 @@ class Trackblazer(Scenario):
             # ladder and NO coins -- those rows are in single_mode_free_win_point
             # under race_group 40001-40003 and are absent from _coin_race.
             impl.record_climax_leg(full_state, chara_info, turn, program_id,
-                                   int(result_rank))
+                                   int(result_rank), race_ctx.get("rival_finish_orders"))
             return
         grade = impl.grade_of(program_id)
-        impl.add_win_points(st, impl.win_points_for(grade, int(result_rank)))
-        impl.add_coins(st, impl.coins_for(grade, int(result_rank)))
+        last = st.get("last_race_pay") or {}
+        if last.get("turn") == turn and last.get("program_id") == program_id:
+            impl.undo_race_pay(st, last["points"], last["coins"])    # a retry
+        points = impl.win_points_for(grade, int(result_rank))
+        coins = impl.coins_for(grade, int(result_rank))
+        st["last_race_pay"] = {"turn": turn, "program_id": program_id,
+                               "points": points, "coins": coins}
+        impl.add_win_points(st, points)
+        impl.add_coins(st, coins)
         rival_win = (int(result_rank) == 1
                      and impl.is_rival_race(full_state, program_id, turn))
         if rival_win:

@@ -14,7 +14,13 @@
 //   (Gallop.DateChange.OnClickDateChange -> DayChangeHub view ->
 //   MainGameInitializer.InitializeMainGame), which logs in again, applies a
 //   fresh load/index and returns to the home screen.
-// Both are checked once a second from Gallop.GameSystem.FixedUpdate (main
+// It also gets the player out of a frozen screen: when an exception kills the
+// coroutine that drives a screen, the game keeps its loading curtain (or its
+// input lock) up forever. If Player.log shows a coroutine dying and the game is
+// still covered or locked STUCK_MS later, without a break, the plugin calls the
+// game's own GameSystem.SoftwareReset() (back to the title screen; the server
+// has the career, so Resume continues it).
+// All of it is checked once a second from Gallop.GameSystem.FixedUpdate (main
 // thread; Hachimi itself hooks GameSystem.Update/LateUpdate, and MinHook allows
 // one hook per function).
 // See RE_NOTES.md. Build/install: README.md.
@@ -43,8 +49,10 @@ enum { LOG_ERROR = 1, LOG_WARN = 2, LOG_INFO = 3 };
 #define STATIC 0x10  // FIELD_ATTRIBUTE_STATIC == METHOD_ATTRIBUTE_STATIC
 #define SETTLE_MS 3000  // items often arrive in bursts: wait for the last one
 
+#define STUCK_MS 2000  // still covered or locked this long after its coroutine died: nothing is coming
+
 static log_fn LOG;
-static char MASTER_PATH[MAX_PATH], ACCOUNT_PATH[MAX_PATH];
+static char MASTER_PATH[MAX_PATH], ACCOUNT_PATH[MAX_PATH], PLAYER_LOG[MAX_PATH], FROZE_PATH[MAX_PATH];
 static void *IMAGE;
 static get_class_fn get_class;
 static ptr_fn class_parent, object_class, unbox;
@@ -142,12 +150,94 @@ static int changed(const char *path, FILETIME *seen) {
     return c;
 }
 
+// 1 when Player.log gained the stack of an exception that killed a coroutine
+// since the last call (its bottom frame; other exceptions are harmless here).
+static int coroutine_died(void) {
+    static LONGLONG pos = -1;
+    static const char word[] = "SetupCoroutine.InvokeMoveNext";
+    char buf[8192];
+    int hit = 0, matched = 0;
+    DWORD n;
+    LARGE_INTEGER size, at;
+    HANDLE f = CreateFileA(PLAYER_LOG, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    if (GetFileSizeEx(f, &size)) {
+        if (pos < 0 || pos > size.QuadPart) pos = size.QuadPart;  // first call: only what comes next counts
+        at.QuadPart = pos;
+        if (SetFilePointerEx(f, at, NULL, FILE_BEGIN))
+            while (pos < size.QuadPart && ReadFile(f, buf, sizeof buf, &n, NULL) && n) {
+                pos += n;
+                for (DWORD i = 0; i < n; i++) {
+                    matched = buf[i] == word[matched] ? matched + 1 : buf[i] == word[0];
+                    if (matched == sizeof word - 1) hit = 1, matched = 0;
+                }
+            }
+    }
+    CloseHandle(f);
+    return hit;
+}
+
+// 1 while the player can't do anything: changing screens, faded out, behind the
+// loading curtain, or with the game canvas locked.
+static int blocked(void) {
+    void *alpha = NULL, *canvas = NULL, *loading, *shown, *exc = NULL, *m;
+    if (call("FadeManager", "get_AlphaValue", 0, NULL, &alpha) && alpha && *(float *)unbox(alpha) > 0.9f) return 1;
+    if (call_bool("SceneManager", "get_IsRunChangeView", 0) || call_bool("SceneManager", "get_IsRunChangeScene", 0) ||
+        call_bool("UIManager", "IsLockGameCanvas", 0) || call_bool("UIManager", "IsLockAllCanvas", 0))
+        return 1;
+    if (!call("UIManager", "get_LoadingCanvas", 0, NULL, &canvas) || !canvas ||
+        !(m = class_method(object_class(canvas), "get_NowLoading", 0)) ||
+        !(loading = runtime_invoke(m, canvas, NULL, &exc)) || exc ||
+        !(m = class_method(object_class(loading), "IsShown", 0)))
+        return 0;
+    shown = runtime_invoke(m, loading, NULL, &exc);
+    return shown && !exc && *(unsigned char *)unbox(shown);
+}
+
+// The end of Player.log, left for the server: it reads it at the next login
+// (server/app/problems.py) and tells the player what failed.
+static void save_error(void) {
+    static char buf[65536];
+    DWORD n = 0, w;
+    LARGE_INTEGER size, at;
+    HANDLE f = CreateFileA(PLAYER_LOG, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    if (GetFileSizeEx(f, &size)) {
+        at.QuadPart = size.QuadPart > (LONGLONG)sizeof buf ? size.QuadPart - (LONGLONG)sizeof buf : 0;
+        if (!SetFilePointerEx(f, at, NULL, FILE_BEGIN) || !ReadFile(f, buf, sizeof buf, &n, NULL)) n = 0;
+    }
+    CloseHandle(f);
+    f = CreateFileA(FROZE_PATH, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    WriteFile(f, buf, n, &w, NULL);
+    CloseHandle(f);
+}
+
+static void unfreeze(ULONGLONG now) {
+    static ULONGLONG failed_at;
+    if (coroutine_died() && !failed_at) failed_at = now;
+    if (!failed_at) return;
+    if (!blocked()) {
+        failed_at = 0;
+        return;
+    }
+    if (now - failed_at < STUCK_MS) return;
+    failed_at = 0;
+    save_error();
+    LOG(LOG_WARN, TAG, call("GameSystem", "SoftwareReset", 0, NULL, NULL)
+                           ? "the screen froze after a game error (see Player.log): back to the title screen"
+                           : "the screen froze, but SoftwareReset failed (not found, or threw)");
+}
+
 static void update_hook(void *self, void *method) {
     static ULONGLONG next, account_at;
     static FILETIME master_seen = {0, 0xFFFFFFFF}, account_seen = {0, 0xFFFFFFFF};
     ULONGLONG now = GetTickCount64();
     if (now >= next) {
         next = now + 1000;
+        unfreeze(now);
         if (changed(MASTER_PATH, &master_seen)) reload_master();
         if (changed(ACCOUNT_PATH, &account_seen)) account_at = now;
         if (account_at && now - account_at >= SETTLE_MS && at_home()) {
@@ -189,6 +279,8 @@ __declspec(dllexport) int hachimi_init_v3(get_api_fn api, int version) {
     }
     sibling(MASTER_PATH, "umapd_master.version");
     sibling(ACCOUNT_PATH, "umapd_account.version");
+    sibling(FROZE_PATH, "umapd_froze.log");
+    ExpandEnvironmentStringsA("%USERPROFILE%\\AppData\\LocalLow\\Cygames\\Umamusume\\Player.log", PLAYER_LOG, MAX_PATH);
 
     IMAGE = ((get_image_fn)api("il2cpp_get_assembly_image"))("umamusume.dll");
     get_class = (get_class_fn)api("il2cpp_get_class");

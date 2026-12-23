@@ -31,6 +31,12 @@ playing on the official servers if that matters to you.
   (`Gallop.DateChange.OnClickDateChange`): a short loading screen, a fresh
   load/index, back on the home screen. A career, race or any other screen is
   never interrupted: it waits until you are home.
+- When one of the game's own coroutines dies with an exception while the screen
+  is covered or locked (the white screen that used to need a full restart), the
+  plugin waits two seconds and sends the game back to the title screen. The
+  career resumes from the last thing the server saved. It leaves the end of
+  `Player.log` in `hachimi/umapd_froze.log`; the server reads and deletes it at the
+  next login, to say in the panel what failed.
 
 ## Build
 
@@ -72,6 +78,8 @@ To remove: take the line out of `load_libraries` (or delete the DLL).
 - `master.mdb changed: master data reloaded`: a reload happened.
 - `account changed: waiting for the home screen (now on <View>)`: pending.
 - `account changed: logging in again (day-change reload)`: the re-login started.
+- a line with `froze`: the game was stuck on a dead screen and was sent back to
+  the title. `Player.log` has the exception; please report it.
 - `... UnloadDatabases threw ...`, `... not found`: tell the developer (with the log).
 
 ## Credits

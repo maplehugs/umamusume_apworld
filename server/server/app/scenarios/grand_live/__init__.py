@@ -218,7 +218,8 @@ class GrandLive(Scenario):
                      if c.get("position") == pos), 0)
         from . import formula
         if formula.RF.card_meta(card)[0] == 2:
-            return conditions.bond_gain(chara_info, gain - 3) + hot
+            charming = conditions.CHARMING_BOND_BONUS if conditions.has(chara_info, conditions.CHARMING) else 0
+            return gain - 3 + charming + hot
         return None
 
     def training_award_bonus(self, full_state, chara_info, command_id) -> list:

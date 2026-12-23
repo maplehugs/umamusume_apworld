@@ -517,6 +517,9 @@ def _handle_decoded(endpoint_path: str, payload: dict, presented_sid: bytes | No
             "ip_address", "platform_os_version", "carrier", "keychain",
             "locale", "button_info", "dmm_viewer_id", "dmm_onetime_token",
             "steam_id", "steam_session_ticket",
+            # who is playing: people attach this log to public bug reports
+            "device_token", "attestation_type", "adid", "credential", "password",
+            "optin_user_birth", "user_birth", "birth_day", "serial_code",
         }
         interesting = {k: v for k, v in payload.items() if k not in _boilerplate}
         log.debug("REQUEST %s payload=%s", endpoint, interesting)
@@ -644,6 +647,8 @@ def _handle_decoded(endpoint_path: str, payload: dict, presented_sid: bytes | No
             # the scenario off.
             single_mode_team.CURRENT_ENDPOINT.set(endpoint)
             conditions.begin_request()
+            if endpoint == "tool/start_session":
+                problems.check_freeze()
             try:
                 response = handler(payload) if handler is not None else _fallback_response(endpoint)
             except Exception as ex:

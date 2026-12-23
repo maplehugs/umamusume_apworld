@@ -5,7 +5,7 @@
   friend/un_follower              -> drop somebody who follows ME
   friend/simple_search            -> look one account up by trainer id
   friend/renew_recommend_list     -> reroll the "people you might know" list
-  friend/load                     -> one account's full public profile
+  friend/load                     -> the friends screen, same reply as friend/index
   friend/get_team_stadium_team_data -> a friend's fielded Team Trials squad
 
 friend/index and friend/search live in user_profile.py (they predate this
@@ -305,16 +305,15 @@ def handle_simple_search(payload: dict) -> dict:
 
 
 # ------------------------------------------------------------- friend/load
-# Never captured (glossary: DUMP on both regions). Serves the same profile
-# payload friend/search does, which is the only shape this project has real
-# evidence for -- user_profile.handle_friend_search owns that builder, so this
-# delegates to it rather than inventing a second, divergent one.
+# Never captured. The client's FriendLoadRequest has no fields and its response
+# class has exactly friend/index's, so this is the friends screen, not a profile
+# (answering it as friend/search refused every call: there is no id to look up).
 
 
 @registry.endpoint("friend/load")
 def handle_load(payload: dict) -> dict:
     from . import user_profile
-    return user_profile.handle_friend_search(payload)
+    return user_profile.handle_friend_index(payload)
 
 
 # ------------------------------------------- friend/get_team_stadium_team_data

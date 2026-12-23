@@ -22,7 +22,9 @@ import random
 
 from ... import career_events as CE
 from ... import master_data
+from ... import state as state_store
 from ...handlers import race_mobs
+from ...handlers.load import trainer_name
 from ...simulation import race_simulator
 from . import impl as unity_cup
 from ...result_codes import ResultCode, refuse
@@ -939,7 +941,7 @@ def _team_horse(member: dict, styles: dict, viewer_id, chara_info: dict,
         "skill_array": [{"skill_id": s, "level": 1}
                         for s in unity_cup.member_race_skills(member)],
         "viewer_id": viewer_id,
-        "trainer_name": chara_info.get("trainer_name") or "Trainer",
+        "trainer_name": trainer_name(state_store.get_state(viewer_id)),
         "motivation": motivation, "rarity": 3, "talent_level": 1,
     }
     for key in ("proper_distance_short", "proper_distance_mile",

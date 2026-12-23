@@ -32,7 +32,7 @@ HACHIMI_SHA256 = "293ebab44bf98798a1ab91188cca5e4ebcc6919863d7d309a9a3de49997efb
 # Shipped in the server package too (server/package.py); the download is for a repo checkout.
 BUNDLED_REDIRECT = BUNDLED_DLL.with_name("hachimi_redirect.dll")
 REDIRECT_URL = "https://github.com/maplehugs/umamusume_apworld/releases/latest/download/hachimi_redirect.dll"
-REDIRECT_SHA256 = "a4de623a493f74b9d129903d2a20b15d4b3694a9ff7117c00b0dc3e36ade3a4f"  # built from server/plugin/hachimi_redirect
+REDIRECT_SHA256 = "0da29f26000a04ad5bd82dc103d2c2ec733f04500e374a931abf5b4042f16d8f"  # built from server/plugin/hachimi_redirect
 LOADER = "cri_mana_vpx.dll"
 
 
@@ -64,6 +64,7 @@ def get(viewer, args):
     # No account until the game logs in once: the panel asks for that first.
     out["account"] = bool(vid)
     out["problems"] = problems.recent()
+    out["auto_report"] = cfg.get("auto_report") is True
     out["game_address"] = "https://127.0.0.1:" + ("8444" if os.environ.get("UMA_REGION") == "jp" else "8443")
     full_state = state_store.get_state(vid) if vid else None
     if not full_state or archipelago.AP_KEY not in full_state:
@@ -104,6 +105,14 @@ def set_(viewer, args):
         if k not in KEYS:
             raise OpError(f"Unknown setting {k}.")
         data[k] = str(v).strip() or None
+    _write(data)
+    return get(viewer, {})
+
+
+@op("archipelago.auto_report")
+def auto_report(viewer, args):
+    data = _read()
+    data["auto_report"] = args.get("on") is True
     _write(data)
     return get(viewer, {})
 
@@ -181,9 +190,15 @@ def setup(viewer, args):
         row(ok, LOADER, "Hachimi" if ok else "not Hachimi: Fix installs it")
         fixable |= not ok
     redirect = hachimi / DLLS[0]
-    row(redirect.is_file(), DLLS[0], "installed" if redirect.is_file()
-        else "missing" + (": Fix downloads it" if can_install or hachimi.is_dir() else ""))
-    fixable |= not redirect.is_file() and (can_install or hachimi.is_dir())
+    if not redirect.is_file():
+        can = can_install or hachimi.is_dir()
+        row(False, DLLS[0], "missing" + (": Fix installs it" if can else ""))
+        fixable |= can
+    elif not BUNDLED_REDIRECT.is_file() or _sha(redirect) == _sha(BUNDLED_REDIRECT):
+        row(True, DLLS[0], "installed")
+    else:
+        row(False, DLLS[0], "a different version from this release's: Fix replaces it")
+        fixable = True
     plugin = hachimi / DLLS[1]
     if not plugin.is_file():
         row(False, DLLS[1], "missing" + (": Fix installs it" if BUNDLED_DLL.is_file() else ""))
@@ -238,7 +253,7 @@ def set_game_dir(viewer, args):
 
 @op("archipelago.setup_fix")
 def setup_fix(viewer, args):
-    """Install Hachimi Edge and hachimi_redirect.dll if missing, this release's
+    """Install Hachimi Edge if missing, this release's hachimi_redirect.dll and
     umapd_archipelago.dll, and list the plugins in config.json (backed up once to
     config.json.bak). config.json only exists after the game ran once with Hachimi."""
     hachimi = archipelago.hachimi_dir()
@@ -250,14 +265,15 @@ def setup_fix(viewer, args):
             shutil.copyfile(game / LOADER, game / (LOADER + ".orig"))  # whatever was there
         _fetch(HACHIMI_URL, game / LOADER, HACHIMI_SHA256)
     hachimi.mkdir(exist_ok=True)
-    if not (hachimi / DLLS[0]).is_file():
+    redirect = hachimi / DLLS[0]
+    if not redirect.is_file() or (BUNDLED_REDIRECT.is_file() and _sha(redirect) != _sha(BUNDLED_REDIRECT)):
         if BUNDLED_REDIRECT.is_file():
             try:
-                shutil.copyfile(BUNDLED_REDIRECT, hachimi / DLLS[0])
+                shutil.copyfile(BUNDLED_REDIRECT, redirect)
             except OSError as e:
                 raise OpError(f"Could not copy {DLLS[0]} (close the game first; Windows Defender can block these mod DLLs): {e}") from e
         else:
-            _fetch(REDIRECT_URL, hachimi / DLLS[0], REDIRECT_SHA256)
+            _fetch(REDIRECT_URL, redirect, REDIRECT_SHA256)
     plugin = hachimi / DLLS[1]
     if BUNDLED_DLL.is_file() and not (plugin.is_file() and _sha(plugin) == _sha(BUNDLED_DLL)):
         try:

@@ -1358,19 +1358,32 @@ def _auto_team(roster: dict) -> list:
     return sorted(team, key=lambda e: (e["distance_type"], e["member_id"]))
 
 
+def login_team(viewer_id) -> list:
+    """The team load/index sends. An account that never formed one that covers
+    every distance (a new one, a fresh Archipelago save) gets the best umas it
+    owns; team_edit changes it any time."""
+    full_state = state_store.get_state(viewer_id) or {}
+    st = _team_stadium_state(full_state)
+    if not _covers_every_distance(st["team_data_array"]):
+        roster = _roster_by_id(viewer_id)
+        team = _auto_team(roster)
+        if _covers_every_distance(team):
+            st["team_data_array"] = team
+            st["team_evaluation_point"] = _team_evaluation_point(team, roster)
+            state_store.save_state(viewer_id, full_state)
+    return copy.deepcopy(st["team_data_array"])
+
+
 @registry.endpoint("team_stadium/opponent_list")
 def handle_opponent_list(payload: dict) -> dict:
     viewer_id = payload["viewer_id"]
     full_state = state_store.get_state(viewer_id) or {}
     st = _team_stadium_state(full_state)
     if not _covers_every_distance(st.get("team_data_array")):
-        # Never formed a full team (a fresh Archipelago save, or 0.15.1's auto
-        # team that stacked sprint/mile): race with the best umas owned instead
-        # of refusing; team_edit changes it any time.
-        st["team_data_array"] = _auto_team(_roster_by_id(viewer_id))
-        if not _covers_every_distance(st["team_data_array"]):
-            return _refuse(ResultCode.TEAM_STADIUM_NOT_FOUND_TEAM)   # fewer than five umas
-        st["team_evaluation_point"] = _team_evaluation_point(st["team_data_array"], _roster_by_id(viewer_id))
+        # login_team() could not fill it (fewer than five umas at login). Forming
+        # it here would hang the race screen: the client only learns its team at
+        # login and from its own team_edit.
+        return _refuse(ResultCode.TEAM_STADIUM_NOT_FOUND_TEAM)
 
     if (st.get("current_match") or {}).get("rounds"):
         return _ok({"opponent_info_array": st["current_match"].get("offers", [])})

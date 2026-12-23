@@ -58,9 +58,9 @@ NOT capture-verified (single data point, or none at all):
     tell a real formula from a coincidence, so it is a flat default matching
     that one observation, not a derived value.
   * A LOST race (finish worse than clear_rank): only a WIN was captured.
-    What race_end actually sends for a miss is unverified; this refuses the
-    episode (no reward, state left uncleared) as the least-wrong guess --
-    replace this the day a losing capture exists.
+    What race_end officially answers for a miss is unverified; this accepts it
+    with no reward and leaves the episode uncleared (the client sends race_end
+    either way) -- replace this the day a losing capture exists.
   * bonus_group_id / bonus_chara_1-3 (character-linked race bonuses) and
     gimmick handling are read from master but not yet applied to anything.
 
@@ -309,12 +309,13 @@ def handle_race_end(payload: dict) -> dict:
         return _refuse()
 
     if not ctx.get("cleared"):
-        # UNVERIFIED (see module docstring): no capture of a losing race_end
-        # exists. Refusing is the least-wrong default -- no reward, episode
-        # stays uncleared, matching every other "gate unmet" refusal on this
-        # server -- rather than inventing a specific loss response shape.
+        # The client sends race_end after every story race, won or lost
+        # (MainStoryUtil.FinishNpcRace never looks at the result), so a loss is
+        # a valid request: no reward, episode still uncleared. The exact
+        # official reply to a loss was never captured.
         state_store.save_state(viewer_id, full_state)
-        return _refuse()
+        return _ok({"main_story_data_list": [], "reward_array": [],
+                    "reward_summary_info": shop._empty_summary()})
 
     summary = shop._empty_summary()
     ok, reward_array = clear_main_story(full_state, episode_id, summary, viewer_id)

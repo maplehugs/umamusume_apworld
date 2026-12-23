@@ -861,16 +861,15 @@ def handle_limit_break_item(payload: dict) -> dict:
     count = payload.get("limit_break_count")
     if not isinstance(support_card_id, int) or isinstance(support_card_id, bool):
         return _refuse()
-    if count is None:
-        count = 1
-    if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
-        return _refuse()
-
     full_state = state_store.get_state(viewer_id) or {}
     entry = _support_entry(full_state, support_card_id)
     if entry is None:
         return _refuse()
     lb = entry.get("limit_break_count") or 0
+    if count is None:
+        count = lb + 1
+    if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+        return _refuse()
     # limit_break_count is the uncap the card ENDS at, not how many to buy:
     # the client's confirm dialog captures only nextLimitBreakCount (dump.cs,
     # DialogSupportCardLimitBreakItemConfirm), and read as a delta 1LB worked

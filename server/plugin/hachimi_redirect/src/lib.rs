@@ -3,7 +3,7 @@
 //! certificate needed. Optionally (on by default) blanks the device and Steam
 //! identifiers from every request that goes to that server.
 //!
-//! Four hooks, all found by name so they survive client updates:
+//! The hooks, all found by name so they survive client updates:
 //!
 //! 1. URL -- Cute.Http.WWWRequest.Post(string url, byte[], Dictionary) is the
 //!    one place every API call is sent from (the only IWebRequest in both the
@@ -64,6 +64,12 @@
 //! 8. Code dump (menu button, debugging) -- writes the loaded GameAssembly
 //!    image plus a symbol map of every method and field to
 //!    <hachimi dir>/codedump/, for offline disassembly.
+//!
+//! 9. First-entry dialogs -- a new account is asked to open and accept the
+//!    official Terms / Privacy pages, then for a country and a birth month.
+//!    None of it means anything to a private server, so while redirecting the
+//!    plugin answers the three dialogs itself (accept, first country, 2000-01).
+//!    With the redirect off they show as always.
 //!
 //! Settings live in <hachimi dir>/redirect.cfg, one per game install, so the
 //! Global and JP clients each keep their own address.
@@ -259,6 +265,7 @@ fn install_managed_hooks() {
     if BIG_FIELDS.load(Ordering::Acquire) {
         let _ = std::panic::catch_unwind(try_install_big_fields);
     }
+    let _ = std::panic::catch_unwind(install_signup_skip);
     if custom_support::enabled() {
         custom_support::install();
     }
@@ -831,6 +838,102 @@ unsafe fn install_censor() -> Result<(), String> {
     SETUP_TRAMPOLINE.store(tramp, Ordering::Release);
     log(3, &format!("hooked HttpHelper.SetupRequestCommon<object> at {addr:#x}"));
     Ok(())
+}
+
+// ------------------------------------------------------ 8. first-entry dialogs
+type Dialog2Fn = unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void);
+type Dialog3Fn = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *const c_void);
+static TERMS_TRAMPOLINE: AtomicUsize = AtomicUsize::new(0);
+static BIRTH_TRAMPOLINE: AtomicUsize = AtomicUsize::new(0);
+static COUNTRY_TRAMPOLINE: AtomicUsize = AtomicUsize::new(0);
+
+fn redirecting() -> bool {
+    CONFIG.read().unwrap_or_else(|e| e.into_inner()).enabled
+}
+
+/// callback.Invoke(args) on a System.Action; false when it couldn't be called.
+unsafe fn invoke_action(action: *mut c_void, args: &mut [*mut c_void]) -> bool {
+    type MethodFromName = unsafe extern "C" fn(*mut c_void, *const c_char, i32) -> *const c_void;
+    type RuntimeInvoke = unsafe extern "C" fn(*const c_void, *mut c_void, *mut *mut c_void, *mut *mut c_void) -> *mut c_void;
+    let (Some(from_name), Some(invoke)) =
+        (il2cpp::<MethodFromName>("il2cpp_class_get_method_from_name"), il2cpp::<RuntimeInvoke>("il2cpp_runtime_invoke"))
+    else {
+        return false;
+    };
+    if action.is_null() {
+        return false;
+    }
+    let method = from_name(*(action as *const *mut c_void), c"Invoke".as_ptr(), args.len() as i32);
+    if method.is_null() {
+        return false;
+    }
+    let mut exc: *mut c_void = std::ptr::null_mut();
+    invoke(method, action, args.as_mut_ptr(), &mut exc);
+    if !exc.is_null() {
+        log(1, "first-entry dialog: its callback threw");
+    }
+    true // it ran: opening the dialog too would answer twice
+}
+
+/// DialogTermsOfServiceConfirmWin.OpenDialog(onClickAccept, OnClickReject)
+unsafe extern "C" fn hk_terms(accept: *mut c_void, reject: *mut c_void, mi: *const c_void) {
+    if redirecting() && invoke_action(accept, &mut []) {
+        return;
+    }
+    let orig: Dialog2Fn = std::mem::transmute(trampoline(&TERMS_TRAMPOLINE));
+    orig(accept, reject, mi)
+}
+
+/// DialogTitleInputBirthday.PushDialog(Action<int> onFinish, onCancel): YYYYMM.
+unsafe extern "C" fn hk_birthday(finish: *mut c_void, cancel: *mut c_void, mi: *const c_void) {
+    let mut birth: i32 = 200001; // an adult; only the private server ever sees it
+    if redirecting() && invoke_action(finish, &mut [&mut birth as *mut i32 as *mut c_void]) {
+        return;
+    }
+    let orig: Dialog2Fn = std::mem::transmute(trampoline(&BIRTH_TRAMPOLINE));
+    orig(finish, cancel, mi)
+}
+
+/// DialogTitleSelectCountry.PushDialog(CountryInfo[], Action<CountryInfo> onFinish, onCancel)
+unsafe extern "C" fn hk_country(list: *mut c_void, finish: *mut c_void, cancel: *mut c_void, mi: *const c_void) {
+    // Il2CppArray: klass, monitor, bounds, max_length, then the elements. The
+    // first one is the United States on our list: no EEA ad-consent dialog.
+    if redirecting() && !list.is_null() && *((list as *const u8).add(0x18) as *const usize) > 0 {
+        let first = *((list as *const u8).add(0x20) as *const *mut c_void);
+        if invoke_action(finish, &mut [first]) {
+            return;
+        }
+    }
+    let orig: Dialog3Fn = std::mem::transmute(trampoline(&COUNTRY_TRAMPOLINE));
+    orig(list, finish, cancel, mi)
+}
+
+fn install_signup_skip() {
+    let Some(api) = API.get() else { return };
+    let (Some(get_image), Some(get_class), Some(method_addr)) = (api.get_image, api.get_class, api.get_method_addr) else {
+        return;
+    };
+    let hooks: [(&CStr, &CStr, i32, *mut c_void, &AtomicUsize); 3] = [
+        (c"DialogTermsOfServiceConfirmWin", c"OpenDialog", 2, hk_terms as *mut c_void, &TERMS_TRAMPOLINE),
+        (c"DialogTitleSelectCountry", c"PushDialog", 3, hk_country as *mut c_void, &COUNTRY_TRAMPOLINE),
+        (c"DialogTitleInputBirthday", c"PushDialog", 2, hk_birthday as *mut c_void, &BIRTH_TRAMPOLINE),
+    ];
+    let mut done = 0;
+    unsafe {
+        let image = get_image(c"umamusume.dll".as_ptr());
+        if image.is_null() {
+            return;
+        }
+        for (class, method, argc, detour, slot) in hooks {
+            let k = get_class(image, c"Gallop".as_ptr(), class.as_ptr());
+            let addr = if k.is_null() { 0 } else { method_addr(k, method.as_ptr(), argc) as usize };
+            let tramp = if addr == 0 { 0 } else { interceptor_hook(addr, detour) };
+            slot.store(tramp, Ordering::Release);
+            done += (tramp != 0) as u32;
+        }
+    }
+    // Not found (the JP client may lack them): the game just asks as usual.
+    log(3, &format!("first-entry dialogs: {done}/3 answered automatically while redirecting"));
 }
 
 // ------------------------------------------------------- 2. certificate check

@@ -428,12 +428,10 @@ def run_simulation(
     UMA_DISABLE_RACE_ENGINE_RS=1 to force the Python engine always --
     UMA_RACE_ENGINE_RS_EXE overrides the resolved binary path.
 
-    gate_count: the course's full physical gate count (defaults to the field
-    size when unset). A random sample of `len(horses)` distinct gates out of
-    `gate_count` is drawn, keeping array order (and therefore
-    results[i]/sim_results[i] -> horse identity) unchanged -- only the
-    physical starting gate moves. The physics starts each horse from its
-    RANK among those gates (a field of n fills stalls 1..n).
+    gate_count: the course's full physical gate count. The field is shuffled
+    into gates 1..n with no holes, as in every official race (4,583 of them,
+    1,354 with a field shorter than 18), keeping array order (and therefore
+    results[i]/sim_results[i] -> horse identity) unchanged.
 
     gate_assignment: use THIS exact permutation instead of rolling a fresh
     one. Needed wherever the gate lineup is shown to the player in one
@@ -444,13 +442,9 @@ def run_simulation(
     single_mode: a career race. Every runner gets the game's +400 Single
     Mode Modifier on all adjusted stats (see race_solver_builder)."""
     course = _course_data()[str(course_set_id)]
-    # A field can outnumber the course's stalls (practice/room races with many
-    # player entries): extra runners get extra gates past the last real one.
-    # Sampling n gates from fewer than n raised and softlocked race start.
     stalls = gate_count
-    gate_count = max(gate_count or 0, len(horses))
     gates = list(gate_assignment) if gate_assignment and len(gate_assignment) == len(horses) \
-        else random.sample(range(gate_count), len(horses))
+        else random.sample(range(len(horses)), len(horses))
     seed = seed if seed is not None else random.randint(0, 2**31 - 1)
     current_region = region.CURRENT_REGION.get()
     # JP: race_exact_rs in JP mode is experimental (not replay-exact yet) but

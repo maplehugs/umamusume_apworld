@@ -33,6 +33,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
+from .. import accounts
 from .. import concerts
 from .. import region
 from .. import state as state_store
@@ -155,6 +156,12 @@ def _neutralize_identity(seed: dict, viewer_id) -> dict:
     return seed
 
 
+def trainer_name(full_state: dict | None) -> str:
+    """The account's own name, as the race screens label its runners."""
+    blob = ((full_state or {}).get("load_index") or {}).get("data") or {}
+    return (blob.get("user_info") or {}).get("name") or "Trainer"
+
+
 def get_or_seed_data(full_state: dict, viewer_id) -> dict:
     """The viewer's stored load/index blob's data dict, seeding it exactly
     the way load/index would if this endpoint fires first (same seed, same
@@ -258,12 +265,16 @@ def handle_load_index(payload: dict) -> dict:
     full_state = stored or {}
 
     blob = get_or_seed_blob(full_state, viewer_id)
-    if stored is None:
+    user = blob.setdefault("data", {}).setdefault("user_info", {})
+    if not user.get("tutorial_step") and not (accounts.get_account(viewer_id) or {}).get("auth_key"):
         # A client that signed up on another server folder (a new release
         # unzipped next to the old one): it never sends tutorial/skip, and the
         # seed's tutorial_step 0 put it in the real tutorial, whose race hangs.
-        blob.setdefault("data", {}).setdefault("user_info", {})["tutorial_step"] = 1000
-        log.info("load/index: unknown account %s, made here with the tutorial skipped", viewer_id)
+        # Only an account signed up here has an auth_key; "nothing stored yet"
+        # does not tell, tool/start_session comes first and stores a flag.
+        user["tutorial_step"] = 1000
+        state_store.save_state(viewer_id, full_state)
+        log.info("load/index: account %s did not sign up here, tutorial skipped", viewer_id)
     # An independent copy of the blob, re-parsed from its stored JSON text
     # rather than copy.deepcopy'd off the live object. deepcopy has to walk
     # every one of the ~422,000 Python objects in this 3.1 MB structure (137 ms
@@ -835,10 +846,10 @@ def _overlay_live_data(response: dict, viewer_id, full_state: dict | None = None
     # object or story's fixed id-set-with-a-flag, this one's content (which
     # horse, which style) IS exactly what team_edit owns, so replace it
     # outright with the live state rather than patching fields in place.
-    from .team_stadium import TEAM_STADIUM_STATE_KEY
-    team_st = _shared.get(TEAM_STADIUM_STATE_KEY)
-    if isinstance(team_st, dict):
-        data["team_data_array"] = copy.deepcopy(team_st.get("team_data_array") or [])
+    # This is also the only place the client learns its team from (besides its
+    # own team_edit), so an account without one gets it here.
+    from . import team_stadium
+    data["team_data_array"] = team_stadium.login_team(viewer_id)
 
 
 def _career_chara_light(template: dict, chara_info: dict) -> dict:

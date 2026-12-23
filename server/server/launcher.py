@@ -160,7 +160,7 @@ def carry_save() -> None:
         old_cfg = json.loads((old / "client_config.json").read_text(encoding="utf-8"))
         cfg_path = SERVER / "client_config.json"
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        ap = {k: v for k, v in old_cfg.items() if k.startswith("archipelago_") and k not in cfg}
+        ap = {k: v for k, v in old_cfg.items() if (k.startswith("archipelago_") or k == "auto_report") and k not in cfg}
         if ap:
             cfg_path.write_text(json.dumps({**cfg, **ap}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     except (OSError, ValueError):
@@ -423,9 +423,10 @@ def setup_game(region: str, info: dict) -> None:
     else:
         say(f"  {info['install']} not found in any Steam library (--game-dir sets the folder with the .exe).")
     default = game and game / info["data"] / "Persistent" / "master" / "master.mdb"
-    if not (default and default.is_file()):
+    if region == "global" and not (default and default.is_file()):
         # Some installs keep the data under LocalLow instead of the game folder
         # (Discord 2026-12-13: no Persistent folder at all, master.mdb was here).
+        # Global only: the JP DMM client uses this same folder for its own.
         low = Path.home() / "AppData" / "LocalLow" / "Cygames" / "Umamusume" / "master" / "master.mdb"
         if low.is_file():
             default = low

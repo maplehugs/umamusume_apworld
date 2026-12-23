@@ -1,5 +1,76 @@
 # Changelog
 
+## 0.18.4
+**After updating, close the game and press Fix in the panel's Archipelago window**:
+both game plugins changed, and players who already had them keep the old ones until
+then. Keep your `server/data` folder.
+- Setup: Fix also replaces an older `hachimi_redirect.dll`. It only installed it when
+  it was missing, and Check files said the old one was fine.
+- Error reports: a new box in the panel's Archipelago window, **off unless you tick
+  it**. With it on, a freeze or a server error is sent to the developer by itself,
+  with the end of both logs. Names, account ids, the room and passwords are taken out
+  first, and `server/logs/last-report.json` shows what was sent. With it off nothing
+  is sent, but the panel still says what froze.
+- Privacy: `server.log`, and the zip from **Download logs**, held the password of the
+  Archipelago room. The log no longer gets it, and the zip hides it and the
+  names, account ids and room lines of older logs too.
+
+Server and both game plugins. Found or checked in the real client, except the
+Takarazuka Kinen, Zenno Rob Roy, infirmary, debut list and gate fixes, which
+were checked with simulated careers and, for the last three, official ones.
+- Team Trials: a player who had never edited the team froze after the first race.
+  The server formed a team when the opponents were listed, and the game kept the
+  one it got at login. The team is formed at login now, and a match already stuck
+  there loads and continues.
+- New accounts: after moving to a new server folder, the game was sent through the
+  whole tutorial instead of the home screen, and hung on its first concert. It is
+  skipped now, also for an account already stuck in it.
+- Friends: a second request for the friends list (friend/load) was always refused.
+  The friends screen itself uses another one and already worked. Found with
+  simulated requests, not in the real client.
+- Profile: setting your trainer birthday was refused, because the server expected
+  another date format.
+- Story: losing a story race was answered with an error. It ends without a reward now
+  and the episode stays open to try again.
+- Career: the 10,000 Monies and 1,050 Support Pts shown at the end of a career were
+  never saved. They are now, and giving up a career no longer announces them. The
+  same reply told the game that a limited shop was open and gave another club's
+  points; both are the player's own now. Found with simulated careers. The amounts
+  come from the only official career ending we have.
+- Story events: event 1011 failed to open, because its mission dates are stored as
+  numbers. Found with simulated requests, not in the real client.
+- Races: Rice Shower froze before the classic year Takarazuka Kinen, and the career
+  would not load again. Some trainees have their own copy of a race and the server
+  offered the common one. The same mistake affected that race for Mejiro McQueen,
+  Mejiro Ryan and Ines Fujin, and the classic year Satsuki Sho (Mejiro Ardan),
+  Japan Cup (Narita Brian) and Arima Kinen (Mejiro Bright). A career stuck there
+  loads and continues.
+- Career: Zenno Rob Roy's races always failed on the server, which sent another race
+  in their place. They run now, with her Hero's Brilliance bonus in the senior year
+  Arima Kinen.
+- Career: the infirmary is closed on race days, as on the official server. With a
+  bad condition it stayed open and let you skip a goal race; skipping a finals race
+  left a career that never ended.
+- Races: the list before the debut shows only your trainee's debut, not every
+  trainee's.
+- Races: a field smaller than the course fills gates 1 to n, without empty numbers.
+- Trackblazer: a Rival Race froze on a white screen after View Results. The
+  announced rival was often not among the runners. She always runs now, and a
+  career already stuck on such a race continues.
+- Trackblazer: the Twinkle Star Climax runs the 15 rivals of the standings
+  screen in all three races, and no longer freezes on the last one. Trying a
+  race again replaces its points instead of adding them twice.
+- Plugin: when the game dies on a frozen screen after an error, it goes back to
+  the title screen by itself in about two seconds. The career resumes from there.
+- Plugin: a new account skips the Terms, country and birth month dialogs on the
+  private server.
+- Unity Cup: the opposing team's runners carry the name of the team you picked,
+  and your runners carry your trainer name instead of "Trainer".
+- Archipelago: a dropped connection to a TLS room reconnects over TLS instead of
+  falling back to a plain one.
+- Grand Live: the bond multiplier setting was applied twice to the friend card's
+  training bond.
+
 ## 0.18.3
 Server only.
 - Archipelago: connecting to a room on archipelago.gg could fail on Windows

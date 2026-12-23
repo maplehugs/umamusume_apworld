@@ -158,7 +158,7 @@ def handle_banner_url(payload: dict) -> dict:
 
 # =============================================================== tutorial ===
 
-@registry.endpoint("tutorial")
+@registry.endpoint("tutorial/update_step")
 def handle_tutorial(payload: dict) -> dict:
     """{step} -> {}. Tutorial progress ping. Recorded so the step survives a
     reconnect mid-tutorial; the response genuinely declares no fields."""

@@ -557,6 +557,8 @@ def _parse_mdb_datetime(value) -> int | None:
     if not value:
         return None
     import datetime
+    if isinstance(value, int):       # some rows store the epoch itself (story event 1011)
+        return value
     try:
         dt = datetime.datetime.strptime(value.strip(), "%Y/%m/%d %H:%M:%S")
     except ValueError:

@@ -12,6 +12,7 @@ from collections import Counter
 from .. import master_data as M, patch, state as S
 from ..result_codes import ResultCode, refuse
 from . import registry, shop
+from .load import trainer_name
 
 STATE_KEY = "training_challenge_state"
 RUN_KEY = "training_challenge_run"
@@ -289,7 +290,7 @@ def handle_ranking(payload):
             continue
         best = max(exams, key=lambda i: i["score"])
         full = S.get_state(viewer) or {}
-        rows.append({"viewer_id": int(viewer), "name": (full.get("user_info_state") or {}).get("name", "Trainer"),
+        rows.append({"viewer_id": int(viewer), "name": trainer_name(full),
                      "score": best["score"], "exam_id": best["exam_id"],
                      "trained_chara": copy.deepcopy(best["trained_chara"])})
     rows.sort(key=lambda r: (-r["score"], r["viewer_id"]))

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import sys
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +26,9 @@ from urllib.parse import urlsplit
 
 from . import icons
 from .workers import Pool, WorkerError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+from app.problems import scrub  # noqa: E402
 
 STATIC = (Path(__file__).resolve().parent / "static").resolve()
 SERVER = Path(__file__).resolve().parents[1] / "server"
@@ -39,7 +43,7 @@ def _logs_zip() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted((SERVER / "logs").glob("server.log*")):
-            z.write(f, f.name)
+            z.writestr(f.name, scrub(f.read_text(encoding="utf-8", errors="replace")))
         status = SERVER / "data" / "archipelago_status.json"
         if status.is_file():
             z.write(status, status.name)

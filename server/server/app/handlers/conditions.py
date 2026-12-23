@@ -252,7 +252,11 @@ def bond_gain(chara_info: dict, base: int) -> int:
     """Charming adds a flat +2 to bond gained from training. The
     bond_gain_multiplier testing knob (client_config.json / admin panel Career
     tuning) then scales the total."""
-    gain = base + CHARMING_BOND_BONUS if has(chara_info, CHARMING) else base
+    return scale_bond(base + CHARMING_BOND_BONUS if has(chara_info, CHARMING) else base)
+
+
+def scale_bond(gain: int) -> int:
+    """The bond_gain_multiplier knob alone (a scenario with its own gain table)."""
     mult = config.get_float("bond_gain_multiplier")
     return gain if mult is None or gain <= 0 else max(0, int(round(gain * mult)))
 
@@ -448,7 +452,8 @@ def refresh_ends(fires: int, rng=random) -> bool:
 # when it is set) get the row's stat adds and aptitude-grade adds. Names and
 # texts are the usual text_data 142/143, e.g. 1073's 凍りついた翼 (-50 all
 # stats, turns 13-44) or 1131's 前程万哩 (middle-distance aptitude -2, turns
-# 34-48). JP carries 8 rows; Global's table is empty, so this does nothing there.
+# 34-48). Global's table has a single `turn` instead of the window and no aptitude
+# columns: Zenno Rob Roy's Hero's Brilliance, turn 72, Arima Kinen (81), +353.
 _BUFF_STATS = {"speed": "speed_add", "stamina": "stamina_add", "power": "power_add",
                "guts": "guts_add", "wiz": "wiz_add"}
 _BUFF_APTITUDES = {
@@ -464,8 +469,8 @@ _BUFF_APTITUDES = {
 def _scheduled_buffs() -> tuple:
     if not master_data.has_table("single_mode_chara_effect_buff"):
         return ()
-    return tuple(dict(r) for r in master_data.query(
-        "SELECT * FROM single_mode_chara_effect_buff ORDER BY id"))
+    rows = (dict(r) for r in master_data.query("SELECT * FROM single_mode_chara_effect_buff ORDER BY id"))
+    return tuple({"start_turn": r.get("turn"), "end_turn": r.get("turn"), **r} for r in rows)
 
 
 def _active_buffs(chara_info: dict) -> list:
@@ -498,8 +503,8 @@ def apply_race_buffs(race_chara: dict, program_id: int | None) -> None:
         if r["program_id"] and r["program_id"] != program_id:
             continue
         for key, col in _BUFF_STATS.items():
-            if r[col]:
+            if r.get(col):
                 race_chara[key] = max(1, (race_chara.get(key) or 0) + r[col])
         for key, col in _BUFF_APTITUDES.items():
-            if r[col]:
+            if r.get(col):
                 race_chara[key] = max(1, min(8, (race_chara.get(key) or 1) + r[col]))

@@ -40,7 +40,7 @@ def load() -> dict:
             with open(CONFIG_PATH, encoding="utf-8") as fh:
                 _cache["data"] = json.load(fh) or {}
             log.info("client_config.json reloaded: %s",
-                     {k: v for k, v in _cache["data"].items() if not k.startswith("_")})
+                     {k: v for k, v in _cache["data"].items() if not k.startswith("_") and k != "archipelago_password"})
         except Exception:  # noqa: BLE001 - a bad hand-edit must not break responses
             log.exception("client_config.json unreadable; using built-in defaults")
             _cache["data"] = {}

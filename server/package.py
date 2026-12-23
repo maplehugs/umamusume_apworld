@@ -75,6 +75,11 @@ redirect = ROOT / "dist" / "hachimi_redirect.dll"
 if not redirect.is_file():
     sys.exit("dist/hachimi_redirect.dll is missing: build server/plugin/hachimi_redirect or copy it from a game install")
 engines["server/plugin/hachimi_redirect.dll"] = redirect
+# The release's tag, for the error reports a player turned on (app/problems.py).
+version = ROOT / "dist" / "VERSION"
+version.write_bytes(subprocess.run(["git", "-C", str(ROOT), "describe", "--tags", "--always"],
+                                   capture_output=True, check=True).stdout)
+engines["server/VERSION"] = version
 
 def portable_python() -> tarfile.TarFile:
     """The pinned build, downloaded once into dist/.cache and checked."""

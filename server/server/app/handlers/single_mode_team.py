@@ -39,6 +39,7 @@ from .. import config
 from .. import event_engine
 from .. import master_data
 from .. import patch
+from .. import social
 from .. import paid_features
 from .. import state as state_store
 from .. import training_formula
@@ -1962,7 +1963,7 @@ def _sync_chara_info(viewer_id, endpoint: str, response: dict) -> dict:
 
         # LAST, because it edits both copies patched above: put a career that
         # was quit mid-race back into its race instead of in front of it.
-        _resume_race_on_load(endpoint, data, full_state)
+        _resume_race_on_load(viewer_id, endpoint, data, full_state)
 
     return response
 
@@ -1972,7 +1973,7 @@ def _sync_chara_info(viewer_id, endpoint: str, response: dict) -> dict:
 _RACE_PLAYING_STATES = (2, 3, 4)
 
 
-def _resume_race_on_load(endpoint: str, data: dict, full_state: dict) -> None:
+def _resume_race_on_load(viewer_id, endpoint: str, data: dict, full_state: dict) -> None:
     """Resume a career that was quit mid-race, on /load.
 
     RACE_CTX_KEY is the in-flight marker: _resolve_and_enter_race writes it as
@@ -2021,6 +2022,17 @@ def _resume_race_on_load(endpoint: str, data: dict, full_state: dict) -> None:
 
     smlc = data.get("single_mode_load_common")
     holders = [h for h in (data, smlc) if isinstance(h, dict)]
+    if resumable:
+        # A save stuck in a base program the client doesn't have: resume it as
+        # the trainee's own variant (same race) -- see _program_variants.
+        own = _program_variants(ci, ctx.get("turn")).get(ctx.get("program_id"))
+        if own:
+            ctx["program_id"] = rsi["program_id"] = own
+            rsi.update({k: v for k, v in _career_race_conditions(own, ci).items()
+                        if k != "frame_order"})
+            full_state[RACE_CTX_KEY] = ctx
+            state_store.save_state(viewer_id, full_state)
+
     for holder in holders:
         hci = holder.get("chara_info")
         if not isinstance(hci, dict):
@@ -3549,18 +3561,44 @@ def _build_race_condition_array(chara_info: dict, turn, race_history=()) -> list
     # a trainee below their need_fan_count.
     rows = master_data.query(
         "SELECT id FROM single_mode_program WHERE month=? AND half=? AND need_fan_count<=? "
-        f"AND race_permission IN {_year_permissions(turn)} AND base_program_id=0",
-        (trow["month"], trow["half"], fans))
+        f"AND race_permission IN {_year_permissions(turn)} AND base_program_id=0 "
+        # a program in a group is for that group's trainees: each one's own debut
+        # (official turn 11 lists one, not all 28)
+        "AND (program_group=0 OR EXISTS (SELECT 1 FROM single_mode_chara_program c WHERE c.chara_id=? "
+        "AND single_mode_program.program_group IN (c.program_group, c.program_group_2)))",
+        (trow["month"], trow["half"], fans, (chara_info.get("card_id") or 0) // 100))
     # The November-H1 random_group_id programs (1024-1026, the JBC races): the
     # real server lists this career's VARIANT ids here (official traces: turn 45
     # -> 1113/1114/1115), the same ids race_random_program_array announces and
     # the client enters. Listing the base id left the entered program without a
     # weather/ground entry and the client froze going into the paddock.
+    variants = _program_variants(chara_info, turn)
+    return [_race_condition_entry(variants.get(r["id"], r["id"]), chara_info) for r in rows]
+
+
+def _program_variants(chara_info: dict, turn) -> dict:
+    """{base program: the variant this career runs instead} on this turn.
+
+    Besides the JBC venues, some trainees have their OWN copy of a race
+    (single_mode_chara_program: Rice Shower's classic Takarazuka is 1072, not
+    74). The client keeps only the programs of the trainee's groups, so entering
+    the base one froze her before the race and the save would not load again
+    (live-reported). A variant only stands in for its base in the years its own
+    race_permission allows. Scenarios with chara_program_change_flag
+    (Trackblazer) use program_group_2, the base."""
     group = _RANDOM_PROGRAM_GROUPS.get(turn)
     variants = {r["base_program_id"]: r["id"] for r in master_data.query(
         "SELECT id, base_program_id FROM single_mode_program WHERE random_group_id=?",
         (group,))} if group else {}
-    return [_race_condition_entry(variants.get(r["id"], r["id"]), chara_info) for r in rows]
+    variants.update((r["base_program_id"], r["id"]) for r in master_data.query(
+        "SELECT p.id, p.base_program_id FROM single_mode_chara_program c "
+        "JOIN single_mode_program p ON p.program_group=c.program_group "
+        "WHERE c.chara_id=? AND c.program_group_2<>0 AND p.base_program_id<>0 "
+        f"AND p.race_permission IN {_year_permissions(turn)} "
+        "AND NOT EXISTS (SELECT 1 FROM single_mode_scenario s "
+        "WHERE s.id=? AND s.chara_program_change_flag<>0) ORDER BY p.id DESC",
+        ((chara_info.get("card_id") or 0) // 100, chara_info.get("scenario_id") or 0)))
+    return variants
 
 
 # turn -> random_group_id of the variants the career start's (fixed)
@@ -4882,7 +4920,8 @@ def _career_player_race_chara(chara_info: dict, viewer_id,
     chara = dict(chara_info)
     chara["running_style"] = running_style or _best_running_style(chara_info)
     chara.setdefault("viewer_id", viewer_id)
-    chara.setdefault("trainer_name", "Trainer")
+    from .load import trainer_name
+    chara["trainer_name"] = trainer_name(state_store.get_state(viewer_id))
     return chara
 
 
@@ -5595,6 +5634,27 @@ def _scripted_rivals(chara_info: dict, program_id, limit: int) -> list:
     return out
 
 
+def _flagged_rivals(chara_info: dict, viewer_id, program_id, taken: set) -> list:
+    """The umas this turn's Rival Race flag names (Scenario.rival_race_info).
+    They MUST run: the client looks the flagged chara up among the runners when
+    it shows the result, and freezes on a white screen when she isn't there."""
+    from ..scenarios.venus.impl import _named_opponent
+    turn = int(chara_info.get("turn") or 0)
+    rules, rng = _field_rules(program_id, turn), _field_rng(chara_info, program_id, "flagged")
+    out = []
+    for e in scenarios.for_chara(chara_info).rival_race_info(
+            state_store.get_state(viewer_id) or {}, chara_info, turn, program_id):
+        if int(e["program_id"]) != int(program_id or 0) or int(e["chara_id"]) in taken:
+            continue
+        row = master_data.query_one(
+            "SELECT * FROM single_mode_npc WHERE chara_id=? AND id % 1000 = 900", (e["chara_id"],))
+        if row:
+            row = dict(row)
+            out.append(_apply_field_rules(_named_opponent(row, 1, rng, 0), row, rules, rng,
+                                          trim_skills=False))
+    return out
+
+
 def _dedupe_field_faces(horses) -> int:
     """ONE UMA, ONE BODY. Re-faces, in place, any horse repeating an identity
     already on the track; returns how many it changed.
@@ -5705,6 +5765,9 @@ def _simulate_career_race(chara_info: dict, viewer_id, race_instance_id: int,
                                         _field_rng(chara_info, program_id, "size")) - 1)
         rivals = _scripted_rivals(chara_info, program_id, field_size)
         scripted_charas = {(o.get("card_id") or 0) // 100 for o in rivals if o.get("card_id")}
+        flagged = _flagged_rivals(chara_info, viewer_id, program_id, scripted_charas)
+        rivals = rivals[:max(0, field_size - len(flagged))] + flagged
+        scripted_charas |= {o["chara_id"] for o in flagged}
         own_field = scenarios.for_chara(chara_info).race_field_for(
             viewer_id, chara_info, program_id, max(0, field_size - len(rivals)))
         opponents = rivals + (own_field if own_field is not None else _mob_opponents(
@@ -5738,8 +5801,8 @@ def _simulate_career_race(chara_info: dict, viewer_id, race_instance_id: int,
         # everyone else is shuffled into the remaining stalls as usual.
         forced_gates = None
         if cond.get("frame_order"):
-            stalls = max(entry_num or 0, 1 + len(opponents), int(cond["frame_order"]))
-            mine = int(cond["frame_order"]) - 1
+            stalls = 1 + len(opponents)
+            mine = min(int(cond["frame_order"]), stalls) - 1
             others = [g for g in range(stalls) if g != mine]
             forced_gates = [mine] + _field_rng(chara_info, program_id, "gate").sample(others, len(opponents))
         result = race_simulator.simulate_race(
@@ -5820,7 +5883,8 @@ def _simulate_career_race(chara_info: dict, viewer_id, race_instance_id: int,
         for i, h in enumerate(horses):
             if not i:
                 continue
-            chara = (h.get("card_id") or 0) // 100
+            # A scenario's own named runners carry chara_id and card_id 0.
+            chara = (h.get("card_id") or 0) // 100 or (0 if h.get("mob_id") else h.get("chara_id") or 0)
             if chara and i < len(sim_results):
                 rival_finish_orders.setdefault(chara, sim_results[i]["finishOrder"] + 1)
         return {
@@ -13999,7 +14063,7 @@ def _sync_infirmary_lock(chara_info: dict, home_info: dict, turn: int | None = N
     """Keep the infirmary's is_enable in sync with whether a negative condition
     is currently active. The entry is ALWAYS in the list (outside camp) --
     what changes is is_enable, which is 1 exactly while a negative condition
-    is active (capture-confirmed shape, sitting alongside Rest 701).
+    is active and it is not a race day (capture-confirmed shape, sitting alongside Rest 701).
 
     Deliberately NOT part of a full command_info_array rebuild -- that rerolls
     this turn's training distribution (see _refresh_command_info), so it can
@@ -14013,7 +14077,11 @@ def _sync_infirmary_lock(chara_info: dict, home_info: dict, turn: int | None = N
     cmds = home_info.get("command_info_array")
     if cmds is None:
         return
-    treatable = conditions.any_negative(chara_info)
+    # Never on a race day: every official screen with the trainings locked has it
+    # off too (756 with a bad condition). Left on, a visit skipped the goal race,
+    # and skipping the finals ran the career past turn 78 for good.
+    treatable = conditions.any_negative(chara_info) and any(
+        c.get("command_type") == 1 and c.get("is_enable") for c in cmds)
     found = next((c for c in cmds if c.get("command_id") == _INFIRMARY_COMMAND_ID), None)
     if found is not None:
         found["is_enable"] = 1 if treatable else 0
@@ -16028,7 +16096,7 @@ def _simulate_exec_command(career_state: dict, payload: dict, unlocked_npcs=(),
                 own = (scenarios.for_chara(chara_info).training_bond_gain(
                            full_state, chara_info, pos, gain)
                        if full_state is not None else None)
-                gain = conditions.bond_gain(chara_info, gain) if own is None else own
+                gain = conditions.bond_gain(chara_info, gain) if own is None else conditions.scale_bond(own)
                 bond_before = _bond_of(chara_info, pos)
                 _set_bond(chara_info, pos, min(_BOND_MAX, bond_before + gain))
                 # EFFECT_FRIENDSHIP_STACKING (106, gametora-confirmed) -- a real
@@ -16408,6 +16476,21 @@ def handle_finish(payload: dict) -> dict:
         saved = state_store.get_state(viewer_id) or {}
         smfc["love_point_info"] = love_point_info or _unchanged_love_point_info(
             saved, final_chara_info)
+        # The template's own reward was announced on every finish, a give-up
+        # included, and never saved. Pay what is announced.
+        # ponytail: flat, from the one official finish captured; scale it once
+        # a second capture shows what the amounts depend on.
+        from . import daily_races, limited_shop
+        reward = daily_races._empty_summary()
+        if new_record is not None:
+            daily_races._grant(saved, 91, 59, 10000, reward)    # monies
+            daily_races._grant(saved, 30, 110, 1050, reward)    # support points
+            state_store.save_state(viewer_id, saved)
+        smfc["reward_item_info"] = reward
+        # Also the template account's: a limited shop left open and its club's total.
+        smfc["limited_shop_info"] = limited_shop.snapshot_info(saved)
+        circle = social.circle_of(viewer_id)
+        smfc["circle_point"] = social.add_circle_point(circle["circle_id"], 0) if circle else 0
         # update_user_chara_info: the trainee's own chara_list row as it now
         # stands ("your uma's registered totals" on the results screen). Real
         # captures always carry an object here; ours went null whenever

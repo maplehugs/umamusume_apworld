@@ -308,6 +308,13 @@ def add_coins(st: dict, amount: int) -> None:
     st["coins_total"] = int(st.get("coins_total") or 0) + amount
 
 
+def undo_race_pay(st: dict, points: int, coins: int) -> None:
+    """Take back what a race paid before single_mode/continue re-ran it."""
+    for key, amount in (("win_points", points), ("win_points_total", points),
+                        ("coins", coins), ("coins_total", coins)):
+        st[key] = max(0, int(st.get(key) or 0) - int(amount or 0))
+
+
 def spend_coins(st: dict, amount: int) -> bool:
     amount = int(amount or 0)
     if amount > int(st.get("coins") or 0):
@@ -444,30 +451,52 @@ def ensure_climax_field(full_state: dict, chara_info: dict) -> list:
     return npcs
 
 
+def climax_race_field(full_state: dict, chara_info: dict, program_id, count: int) -> list:
+    """The Climax legs are run by the field on the standings screen, at the
+    race's own factor (1.75-2.15 captured, the standings' stats are x1.83)."""
+    from ...handlers import single_mode_team as smt
+    from ..venus.impl import _named_opponent
+    factor = smt._field_rules(program_id, int(chara_info.get("turn") or 0))["factor"][0]
+    rng = smt._field_rng(chara_info, program_id, "climax")
+    return [_named_opponent(dict(master_data.query_one(
+                "SELECT * FROM single_mode_npc WHERE id=?", (npc["npc_id"],))), factor, rng, i)
+            for i, npc in enumerate(ensure_climax_field(full_state, chara_info)[:count])]
+
+
 def _npc_strength(npc: dict) -> float:
     return sum(int(npc.get(s) or 0) for s in STATS)
 
 
 def record_climax_leg(full_state: dict, chara_info: dict, turn: int,
-                      program_id, player_rank: int) -> None:
-    """Run the NPC half of one Climax leg, pay everyone their Victory Points and
-    re-rank the standings.
+                      program_id, player_rank: int, finish_orders=None) -> None:
+    """Bank one Climax leg: pay everyone their Victory Points and re-rank the
+    standings.
 
-    The trainee's own finish comes from the real simulated race; the NPCs are
-    slotted around it by a strength-weighted roll, which is what makes their
-    result ranks a permutation of the REMAINING places rather than a second,
-    contradictory running of a race the client has already shown."""
+    finish_orders ({chara_id: place}) is the simulated race the client just
+    showed, run by this same field (climax_race_field). A runner missing from it
+    (no simulation, or a leg entered by an older build) is slotted into the
+    places left over by a strength-weighted roll."""
     st = state(full_state)
     npcs = ensure_climax_field(full_state, chara_info)
     climax = st["climax"]
-    if any(int(r.get("turn") or 0) == int(turn) for r in climax.get("results") or []):
-        return                                    # this leg is already banked
     rng = random.Random((int(turn) << 12) ^ int(chara_info.get("card_id") or 0))
     ordered = sorted(npcs, key=lambda n: -(_npc_strength(n) + rng.uniform(-400, 400)))
-    places = [p for p in range(1, len(npcs) + 2) if p != int(player_rank)]
+    ran = {int(k): int(v) for k, v in (finish_orders or {}).items()}
+    placed = [(n, ran[n["chara_id"]]) for n in npcs if n["chara_id"] in ran]
+    ordered = [n for n in ordered if n["chara_id"] not in ran]
+    taken = {p for _n, p in placed} | {int(player_rank)}
+    places = [p for p in range(1, len(npcs) + 2) if p not in taken]
     group = CLIMAX_RACE_GROUPS.get(int(turn), 0)
+    # A leg already banked is a retry (single_mode/continue re-ran the race; the
+    # caller's end_committed guard stops plain resends): the new run replaces it.
+    by_id = {n["npc_id"]: n for n in npcs}
+    for old in [r for r in climax.get("results") or [] if int(r.get("turn") or 0) == int(turn)]:
+        climax["results"].remove(old)
+        for r in old["race_result_array"]:
+            by_id[r["npc_id"]]["win_points"] -= win_points_for(0, r["result_rank"], race_group_id=group)
+        undo_race_pay(st, win_points_for(0, int(old["player_rank"]), race_group_id=group), 0)
     result_array = []
-    for npc, place in zip(ordered, places):
+    for npc, place in placed + list(zip(ordered, places)):
         npc["win_points"] = int(npc.get("win_points") or 0) + win_points_for(
             0, place, race_group_id=group)
         result_array.append({"npc_id": npc["npc_id"], "result_rank": place})
@@ -577,6 +606,7 @@ def climax_ranking(full_state: dict) -> int:
 # which is how Unity Cup's Spirit Bursts work -- OR +5 to two random stats,
 # and raises the odds of new shop items appearing (see shop.offer_chance).
 RIVAL_FIRST_TURN = 15
+RIVAL_LAST_TURN = 72
 # MEASURED, no longer a knob. Over every real capture that carries a
 # free_data_set alongside a chara_info, 58 of the 72 distinct turns at or past
 # turn 16 advertise a Rival Race -- 0.806 -- and the flagged program is one of
@@ -678,7 +708,10 @@ def rival_for_turn(full_state: dict, chara_info: dict, turn, program_id=None) ->
     only as a fallback for a caller that has a race in hand and no schedule."""
     st = state(full_state)
     turn = int(turn or 0)
-    if turn < RIVAL_FIRST_TURN:
+    # No rival in the Twinkle Star Climax (turns 73+): a flagged Climax leg has
+    # no rival result to show and the real client dies on it after race_end
+    # (NullReferenceException in RegisterDownloadAssetsForRivalRaceResult).
+    if turn < RIVAL_FIRST_TURN or turn > RIVAL_LAST_TURN:
         return []
     rival = st.get("rival") or {}
     if int(rival.get("turn") or 0) == turn:
@@ -785,7 +818,14 @@ def build_free_data_set(full_state: dict, chara_info: dict,
     st = state(full_state)
     turn = int(chara_info.get("turn") or 1)
     shop.refresh(full_state, turn)
-    rival_for_turn(full_state, chara_info, turn, _turn_race_program(chara_info, turn))
+    rival = rival_for_turn(full_state, chara_info, turn, _turn_race_program(chara_info, turn))
+    # A race entered on 0.18.3 or older can be missing its flagged rival; showing
+    # the flag anyway freezes its result screen (see smt._flagged_rivals).
+    race = full_state.get("active_race_ctx") or {}
+    if int(race.get("turn") or 0) == turn:
+        runners = {h.get("chara_id") for h in (race.get("race_start_info") or {}).get("race_horse_data") or ()}
+        rival = [e for e in rival if not runners or e["program_id"] != race.get("program_id")
+                 or e["chara_id"] in runners]
     gained = int(st.get("gained_coin_num") or 0)
     st["gained_coin_num"] = 0            # a DELTA: it belongs to one response
     climax = st.get("climax") or {}
@@ -809,7 +849,7 @@ def build_free_data_set(full_state: dict, chara_info: dict,
         "item_effect_array": shop.active_effects(st, turn) or None,
         "twinkle_race_npc_result_array": list(climax.get("results") or []),
         "command_info_array": _command_info(command_info_array),
-        "rival_race_info_array": list((st.get("rival") or {}).get("array") or []),
+        "rival_race_info_array": rival,
         "unchecked_event_achievement_id": None,   # set by attach()
     }
 

@@ -264,7 +264,7 @@ def _item_count(full_state: dict, item_id: int) -> int:
 def _add_item(full_state: dict, item_id: int, delta: int) -> int:
     for i in _items(full_state):
         if i.get("item_id") == item_id:
-            i["number"] = max(0, (i.get("number") or 0) + delta)
+            i["number"] = min(999_999_999, max(0, (i.get("number") or 0) + delta))   # item_data.limit_num
             return i["number"]
     if delta > 0:
         _items(full_state).append({"item_id": item_id, "number": delta})
@@ -949,9 +949,7 @@ def _do_race_entry(payload: dict, family: str) -> dict:
     # plain-array-index bug this fixes first, then this persistence on top of
     # it so the fix doesn't just move the mismatch from "always 1" to
     # "randomly disagrees with itself").
-    course_info = race_simulator.get_course_for_race_instance(row["race_instance_id"])
-    course_entry_num = course_info[2] if course_info else len(horses)
-    gate_assignment = random.sample(range(max(course_entry_num, len(horses))), len(horses))
+    gate_assignment = random.sample(range(len(horses)), len(horses))
     drs["pending"] = {
         "family": family,
         "race_id": race_id,

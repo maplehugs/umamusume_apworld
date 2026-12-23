@@ -629,19 +629,13 @@ def boss_npc_ids(rank: int) -> tuple:
 # the field" when it tints the gates.
 OPPONENT_VIEWER_ID = 900000000093
 
-_TEAM_NAME_WORDS = (
-    "Swiftwind", "Carrot", "Thunder", "Meteor", "Aurora", "Crescent",
-    "Vanguard", "Horizon", "Sunrise", "Comet", "Tempest", "Zenith",
-)
-
 
 def opponent_team_name(set_id: int) -> str:
-    """A stable name for the team behind a given race set.
-
-    Cosmetic, and ours: the real names live in the account service, not in
-    master.mdb. Keying on the set id keeps a team called the same thing every
-    time the player is offered it."""
-    return "Team " + _TEAM_NAME_WORDS[int(set_id) % len(_TEAM_NAME_WORDS)]
+    """text_data 194, keyed by the race set: the name the client itself writes
+    on the opponent card, so the runners are labelled with the same team."""
+    row = master_data.query_one(
+        "SELECT text FROM text_data WHERE category=194 AND [index]=?", (int(set_id),))
+    return row["text"] if row else "Team"
 
 
 @functools.lru_cache(maxsize=None)

@@ -123,16 +123,20 @@ class _Session:
         for url in urls:
             try:
                 ctx = _tls_context() if url.startswith("wss://") else None
-                with connect(url, ssl=ctx, max_size=16 * 1024 * 1024, open_timeout=10) as ws:
-                    self.ws = ws
-                    _status("connecting", url)
-                    self._loop()
-                    return
+                ws = connect(url, ssl=ctx, max_size=16 * 1024 * 1024, open_timeout=10)
             except (OSError, ssl.SSLError, WebSocketException) as exc:
                 # Keep the wss error: the ws:// retry against a TLS room only
                 # says "did not receive a valid HTTP response" and hid the real
                 # cause (Discord 2026-12-18, archipelago.gg room).
                 last = last or exc
+                continue
+            # Outside the try: a room that drops later must reconnect from the
+            # start, not fall through to ws:// on this same session.
+            with ws:
+                self.ws = ws
+                _status("connecting", url)
+                self._loop()
+                return
         raise ConnectionError(f"cannot reach {self.host}: {last}")
 
     def _loop(self):

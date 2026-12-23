@@ -367,9 +367,7 @@ def handle_race_entry(payload: dict) -> dict:
     season = (row["season"] or 1)
     weather = (row["weather"] or 1)
     ground = (row["ground"] or 1)
-    course = daily_races.race_simulator.get_course_for_race_instance(row["race_instance_id"])
-    entry_num = course[2] if course else len(horses)
-    gates = random.sample(range(max(entry_num, len(horses))), len(horses))
+    gates = random.sample(range(len(horses)), len(horses))
     wire_horses = daily_races._race_horse_array(horses, gates)
     seed = random.randint(0, 2**31 - 1)
     st["pending"] = {

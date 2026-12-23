@@ -1146,11 +1146,10 @@ _MAX_COMMENT_LEN = 200          # server-defined; the client caps lower.
 
 
 def _valid_birth_day(value) -> str | None:
-    """birth_day is a STRING on the wire (UserInfo.birth_day), and the only
-    format any other date field in this project uses is ISO. Accepted as
-    "MM-DD" or "YYYY-MM-DD" and normalised to what came in -- a real calendar
-    date either way, so a junk string can never reach the client's own date
-    parser. An empty string clears it."""
+    """birth_day is a STRING on the wire, month and day with no separator: an
+    established official account's load/index carries "0712". Checked as a day
+    of a leap year (Feb 29 is a birthday), so junk never reaches the client's
+    own parser. An empty string clears it."""
     if value is None:
         return ""
     if not isinstance(value, str):
@@ -1158,13 +1157,13 @@ def _valid_birth_day(value) -> str | None:
     value = value.strip()
     if not value:
         return ""
-    for fmt in ("%Y-%m-%d", "%m-%d"):
-        try:
-            time.strptime(value, fmt)
-        except ValueError:
-            continue
-        return value
-    return None
+    if len(value) != 4 or not value.isdigit():
+        return None
+    try:
+        time.strptime("2000" + value, "%Y%m%d")
+    except ValueError:
+        return None
+    return value
 
 
 @registry.endpoint("user/change_comment")
