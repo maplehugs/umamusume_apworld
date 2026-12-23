@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.5
+Server panel only: the game plugins, the apworld and the seeds are the same as in
+0.18.4. Keep your `server/data` folder.
+- Setup: Check files says whether the game's two plugins are the ones from this
+  release. While they are older ones, the Archipelago window warns at the top, with a
+  Fix button.
+
 ## 0.18.4
 **After updating, close the game and press Fix in the panel's Archipelago window**:
 both game plugins changed, and players who already had them keep the old ones until

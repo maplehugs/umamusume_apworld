@@ -34,6 +34,7 @@ export function apSec(title, body, extra = "") {
 function apPage(settings) {
   return `
     <div id="ap-first"></div>
+    <div id="ap-plugins"></div>
     <div id="ap-problems"></div>
     <div id="ap-awaken"></div>
     ${apSec("Connection", `<div class="ap-panel ap-col" id="ap-status"><span class="faint">Press "Check connection".</span></div>`,
@@ -329,6 +330,9 @@ export const archipelagoWin = {
           () => call(fix ? "archipelago.setup_fix" : "archipelago.setup", {}, GL), fix ? "Fix done: (re)start the game once, then press Check files again" : null);
       const box = $("#ap-setup");
       if (!r || !box) return;
+      $("#ap-plugins").innerHTML = r.outdated ? `<div class="ap-banner"><div class="grow"><b>The game still has the old plugins.</b>
+          Close Umamusume and press Fix, or it keeps running without this version's fixes.</div>
+        <button class="btn primary sm" type="button" data-a="setup-fix">Fix</button></div>` : "";
       box.innerHTML = `<ul class="ap-list">${r.rows.map((x) => `<li><span class="ap-dot ${x.ok ? "ap-logic" : "ap-locked"}"></span>
           <b>${esc(x.name)}</b> <span class="faint">${esc(x.detail)}</span></li>`).join("")}</ul>
         ${r.rows.every((x) => x.ok || x.name === "master.mdb") ? `<p><b>All good.</b> Start the game; on the title screen press the Right Arrow key, open Hachimi's menu and set the redirect server to https://127.0.0.1:8443</p>` : `<p class="faint">1) Close Umamusume and press Fix. 2) Open the game, wait for the title screen, close it. 3) Press Check files, then Fix again. All dots green = done.</p>`}

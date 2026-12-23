@@ -189,27 +189,21 @@ def setup(viewer, args):
         ok = _has_hachimi(game)
         row(ok, LOADER, "Hachimi" if ok else "not Hachimi: Fix installs it")
         fixable |= not ok
-    redirect = hachimi / DLLS[0]
-    if not redirect.is_file():
-        can = can_install or hachimi.is_dir()
-        row(False, DLLS[0], "missing" + (": Fix installs it" if can else ""))
-        fixable |= can
-    elif not BUNDLED_REDIRECT.is_file() or _sha(redirect) == _sha(BUNDLED_REDIRECT):
-        row(True, DLLS[0], "installed")
-    else:
-        row(False, DLLS[0], "a different version from this release's: Fix replaces it")
-        fixable = True
-    plugin = hachimi / DLLS[1]
-    if not plugin.is_file():
-        row(False, DLLS[1], "missing" + (": Fix installs it" if BUNDLED_DLL.is_file() else ""))
-        fixable |= BUNDLED_DLL.is_file()
-    elif not BUNDLED_DLL.is_file():
-        row(True, DLLS[1], f"installed (sha256 {_sha(plugin)[:12]}...)")
-    elif _sha(plugin) == _sha(BUNDLED_DLL):
-        row(True, DLLS[1], "installed, the same file as this release")
-    else:
-        row(False, DLLS[1], "a different version from this release's: Fix replaces it")
-        fixable = True
+    ours, outdated = f"the one from {problems.version()}", False
+    for name, bundled in ((DLLS[0], BUNDLED_REDIRECT), (DLLS[1], BUNDLED_DLL)):
+        there = hachimi / name
+        if not there.is_file():
+            # hachimi_redirect.dll can also be downloaded, so Fix has it even without the bundled file
+            can = bundled.is_file() or (name == DLLS[0] and (can_install or hachimi.is_dir()))
+            row(False, name, "missing" + (": Fix installs it" if can else ""))
+            fixable |= can
+        elif not bundled.is_file():
+            row(True, name, f"installed (sha256 {_sha(there)[:12]}...)")
+        elif _sha(there) == _sha(bundled):
+            row(True, name, f"up to date, {ours}")
+        else:
+            row(False, name, f"old or another build, not {ours}: close the game and press Fix")
+            fixable = outdated = True
     cfg = hachimi / "config.json"
     try:
         libs = {Path(x.replace("\\", "/")).name.lower() for x in _libraries(cfg)}
@@ -228,7 +222,7 @@ def setup(viewer, args):
             "" if days <= 14 else ": old game data. Start Umamusume once, wait for the title screen, then Check files again"))
     except OSError:
         row(False, "master.mdb", f"{mdb} not found")
-    return {"rows": rows, "fixable": fixable and (can_install or hachimi.is_dir()),  # Fix needs the game folder
+    return {"rows": rows, "outdated": outdated, "fixable": fixable and (can_install or hachimi.is_dir()),  # Fix needs the game folder
             "game_dir": _read().get("game_dir") or "", "game_found": can_install or hachimi.is_dir()}
 
 
