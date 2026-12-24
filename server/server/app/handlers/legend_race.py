@@ -255,7 +255,8 @@ def login_info(full_state: dict) -> dict:
     return {
         "state": 1 if pending else 0,
         "group_id": races[0]["group_id"] if races else None,
-        "next_group_id": upcoming[0]["group_id"] if upcoming else None,
+        # the ladder has no "next event": a real one announced in master.mdb is not ours
+        "next_group_id": upcoming[0]["group_id"] if upcoming and tier is None else None,
         "trained_chara_id": pending.get("trained_chara_id") or 0,
         "legend_race_record_array": [{k: v for k, v in _record(r, st, tier).items() if k != "boss_data"}
                                      for r in races],

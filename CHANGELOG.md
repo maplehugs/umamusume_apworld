@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.18.6
+Server only: the game plugins, the apworld and the seeds are the same as in 0.18.4.
+Keep your `server/data` folder.
+- Legend Races: "No ongoing race events" after playing on the official server. The
+  official game gets a new data version with every event; back on this server the
+  game downloads this server's older version again at the title screen, which
+  overwrites `master.mdb` and with it the dates that keep the Legend ladder running.
+  They were only set when the server started. They are now set again at every login,
+  so the Legend Race is there right after the download. Checked with the game:
+  0.18.5 shows no race events, this version shows the save's Legend Race.
+- Data version: the server now ships the official one of 2026-12-24 (10009000), so
+  a game that is up to date with the official server downloads nothing here. It also
+  no longer names an older version than the one the game reports. The game does not always report its real one, so the download above can
+  still happen; it no longer breaks anything.
+- Legend Races: a real event announced in the game's data is no longer offered as the
+  ladder's "next" event.
+
 ## 0.18.5
 Server panel only: the game plugins, the apworld and the seeds are the same as in
 0.18.4. Keep your `server/data` folder.

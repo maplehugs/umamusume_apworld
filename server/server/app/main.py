@@ -52,6 +52,7 @@ app.get("/", include_in_schema=False)(panel_redirect)
 async def dispatch(endpoint_path: str, request: Request):
     raw = await request.body()
     decoded = crypto.decode_request(raw, dict(request.headers))
+    pipeline.client_res_ver = request.headers.get("res-ver")  # no await until the answer is built
     with custom_support.request_context(dict(request.headers), decoded.payload):
         patched = custom_support.project(pipeline.handle_decoded(endpoint_path, decoded.payload, decoded.sid or None))
     body = crypto.encode_response(patched, decoded.udid_raw)

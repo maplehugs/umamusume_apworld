@@ -10,6 +10,7 @@ from app.archipelago import tables
 
 tmp = Path(tempfile.mkdtemp())
 ap.touch_account = ap.touch_master = lambda: None  # they write the real install (the game reacts)
+ap.sync_legend_events = lambda: None  # load/index calls it: it edits the real install's master.mdb
 state._db_path = lambda: tmp / "state.sqlite3"
 accounts._db_path = lambda: tmp / "accounts.sqlite3"
 social._db_path = lambda: tmp / "social.sqlite3"
@@ -334,3 +335,16 @@ except KeyError as ex:
 time.sleep(0.5)
 assert "KeyError" in got[1]["body"] and len(got) == 2
 print("archipelago self-check: ok")
+
+# the data version named to the client: ours, never one older than the client's own (naming an
+# older one makes the game download the old master.mdb again, which wipes the Legend ladder's dates)
+ours = dispatch._resource_version()
+for theirs, want in ((None, ours), ("", ours), ("abc", ours), (str(int(ours) - 10), ours), (str(int(ours) + 190), str(int(ours) + 190))):
+    dispatch.client_res_ver = theirs
+    assert dispatch._resource_version() == want, (theirs, want)
+newer = str(int(ours) + 190)
+for theirs, want in ((newer, newer), (None, ours)):  # what the game is really told at its first request
+    dispatch.client_res_ver = theirs
+    got = dispatch.handle_decoded("tool/start_session", {"viewer_id": V}, None)["data"].get("resource_version")
+    assert got == want, (theirs, got, want)
+dispatch.client_res_ver = None

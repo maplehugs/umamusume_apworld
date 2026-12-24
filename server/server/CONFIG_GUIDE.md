@@ -10,7 +10,7 @@ but only VALUES: code changes still need the reload/restart.
 | key | type | default | meaning |
 |---|---|---|---|
 | `servertime` | `"now"` \| int (unix) \| null | frozen capture day | `"now"` serves the real current time on every response, as the real server does (the shipped config uses it). An int serves that fixed time instead; null = patch.py's `FROZEN_SERVERTIME`. Changing it moves the in-game "day" (new-day popup, dailies reset). |
-| `resource_version` | string | `"10007100"` | Client resource version echoed in headers. Must match the client or it re-downloads/refuses. |
+| `resource_version` | string | `"10007100"` | The data version named to the client when the client's own is older (it then downloads that version). A client that reports a newer version is told that one instead. |
 | `scenario_ids` | int[] | `[1, 3]` | Scenarios offered at career start. 1 = URA, 3 = Grand Live. Unlisted scenario ids refuse to start (deliberate; unimplemented ones would softlock). |
 | `force_failure_rate` | int 0-100 \| null | null | Testing knob: every training shows/uses this failure %. |
 | `force_training_gain` | int \| null | null | Testing knob: every training stat gain forced to this value. |

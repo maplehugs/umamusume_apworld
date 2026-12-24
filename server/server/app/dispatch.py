@@ -327,8 +327,17 @@ GAME_RESOURCE_VERSION = "10007550"   # 2026-08-25, authoritative -- read straigh
                                       # APP-VER still 1.34.0 unchanged). Was
                                       # 10007400.
 
+client_res_ver = None  # the request's own RES-VER header (app/main.py sets it before each request)
+
+
 def _resource_version() -> str:
-    return str(config.get("resource_version", GAME_RESOURCE_VERSION))
+    """The data version we tell the client: ours, or the one the client reports
+    when that is newer, so a client that is ahead is not sent back to ours. The
+    report cannot be relied on: a client whose local save was made on this
+    server sends an old fixed value (10007400) however new its data is."""
+    ours = str(config.get("resource_version", GAME_RESOURCE_VERSION))
+    theirs = str(client_res_ver or "")
+    return theirs if theirs.isdigit() and ours.isdigit() and int(theirs) > int(ours) else ours
 
 # Fields the newer client expects that pre-update fixtures don't contain.
 # pre_single_mode/index gained default_running_style_array; without it the career
@@ -490,6 +499,13 @@ def handle_decoded(endpoint_path: str, payload: dict, presented_sid: bytes | Non
     from . import region
     if region.CURRENT_REGION.get() != "global":
         return _handle_decoded(endpoint_path, payload, presented_sid)
+    if endpoint_path.endswith("load/index"):
+        # between the title screen and this login the game may have downloaded
+        # another data version, which overwrites master.mdb and with it the Legend
+        # ladder's dates: they go back in now (seen with the game, 2026-12-24)
+        from . import archipelago
+        if archipelago.is_ap():
+            archipelago.sync_legend_events()
     from . import skill_upgrade
     endpoint = endpoint_path.strip("/").removeprefix("umamusume/")
     noted = skill_upgrade.before(endpoint, payload)

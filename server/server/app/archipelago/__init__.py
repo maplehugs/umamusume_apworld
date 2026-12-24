@@ -883,11 +883,12 @@ def _legend_dates_file():
 
 
 def sync_legend_events() -> None:
-    """At server start: keep the ladder's legend race events running in the
-    game's master.mdb and tell the umapd plugin to reread it. Before the first
-    edit, master.mdb is backed up and each row's own dates recorded
-    (restore_legend_events puts them back). A game update that rewrites
-    master.mdb is simply edited again on the next start."""
+    """At server start and at every login: keep the ladder's legend race events
+    running in the game's master.mdb and tell the umapd plugin to reread it.
+    Before the first edit, master.mdb is backed up and each row's own dates
+    recorded (restore_legend_events puts them back). The game replaces
+    master.mdb whenever it downloads another data version, which it does at the
+    title screen, before the login: the dates go back in right then."""
     mdb = master_data.MASTER_MDB_PATH
     now = int(time.time())
     try:
