@@ -7,10 +7,15 @@ ask for what your careers are expected to reach (with `team_trials_roulette` the
 never hold progression). "Finish a <scenario> career" needs that scenario's final won; a lost
 final just means another career, and it still counts for the trainee's check.
 If something hangs, the server log says what it served: **Download logs** in the
-panel's Connection section zips it for a bug report. Or tick **Send error reports
-automatically** in the panel: it is off by default, and from then on each freeze or
+panel's Connection section zips it for a bug report. Or tick **Upload error
+logs automatically** under Game setup, or in the card the panel shows after a freeze. It is off by default, and from then on each freeze or
 server error sends the error and the end of both logs to the developer, without your
 name, account id, room or passwords.
+
+**How do I update the server?**
+It asks by itself when it starts and a newer version is out, and the panel shows a card
+with **Update now**; your save and settings stay. From a version before 0.18.7, download
+the new package once and unzip it next to the old folder: it offers to copy your save.
 
 **What does a trap do, and for how long?**
 Traps hit your **next** career, at most `trap_cap` (default 2) per career; the

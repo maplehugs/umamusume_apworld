@@ -5,9 +5,11 @@ race request, lands here; the panel's Archipelago window shows the newest ones
 with Report a bug / Download logs. Refusals outside careers (a shop refusing an
 exchange, say) are normal game flow and stay out.
 
-With "Send error reports" ticked in that window (client_config.json auto_report,
+With "Upload error logs automatically" ticked in that window (client_config.json auto_report,
 off unless the player turns it on), each new one is also sent to the site's
 report inbox, with the end of server.log and what the game logged when it froze.
+Unticked, the report waits in logs/unsent-reports.json: the panel shows a card that
+offers to send it (send_unsent), and nothing leaves until the player presses there.
 
 Kept in a file next to archipelago_status.json: the panel's ops run in a worker
 process, so they can't see this process's memory."""
@@ -37,7 +39,9 @@ _API = os.environ.get("UMA_REPORT_API", "https://uma.5maple.com/api/auto-report"
 _LOGS = Path(__file__).resolve().parents[1] / "logs"
 _LOG_TAIL = 200_000  # bytes of server.log a report carries
 _MAX_SENT = 5  # reports per server run
+_UNSENT = 3  # reports kept for the panel's card, the newest
 _sent: set = set()
+_lock = threading.Lock()
 
 # What a log line may hold that a report must not. Newer logs leave most of it
 # out already (dispatch._boilerplate, config.load); older files still have it.
@@ -65,6 +69,8 @@ def recent() -> list:
 
 
 def record(endpoint: str, kind: str, detail: str, player_log: str = "") -> None:
+    if kind == "refused" and (last := recent()[-1:]) and last[0]["kind"] == "locked" and time.time() - last[0]["time"] < 5:
+        return  # the same request, already explained
     log.warning("PROBLEM %s on %s: %s -- if the game froze or showed an error, report it at %s "
                 "(attach server/logs/server.log)", kind, endpoint, detail[:300], REPORT_URL)
     try:
@@ -76,8 +82,8 @@ def record(endpoint: str, kind: str, detail: str, player_log: str = "") -> None:
         _path().write_text(json.dumps(items[-_KEEP:]))
     except OSError:
         log.exception("could not save problems.json")
-    if config.get("auto_report") is True:
-        _send(endpoint, kind, detail, player_log)
+    if kind != "locked":  # a scenario the seed hasn't unlocked: the panel says so, but it's no error
+        _report(endpoint, kind, detail, player_log, config.get("auto_report") is True)
 
 
 def scrub(text: str) -> str:
@@ -97,10 +103,11 @@ def version() -> str:
         return "dev"
 
 
-def _send(endpoint: str, kind: str, detail: str, player_log: str) -> None:
-    """Post one report in the background; the game never waits for it."""
+def _report(endpoint: str, kind: str, detail: str, player_log: str, send: bool) -> None:
+    """Make one report in the background (the game never waits for it) and post it, or
+    keep it for the panel's card when the player hasn't turned sending on."""
     title = scrub(f"{kind} on {endpoint}: {detail}")[:200]
-    key = re.sub(r"\d+", "N", title)
+    key = (send, re.sub(r"\d+", "N", title))  # kept before, sent once they turn it on
     if key in _sent or len(_sent) >= _MAX_SENT:
         return
     _sent.add(key)
@@ -113,17 +120,48 @@ def _send(endpoint: str, kind: str, detail: str, player_log: str) -> None:
                 tail = f.read().decode("utf-8", "replace").partition("\n")[2]
         except OSError:
             tail = ""
-        body = json.dumps({"title": title, "body": scrub(trace), "version": version(),
-                           "server_log": scrub(tail), "player_log": scrub(player_log)}, indent=1)
-        try:
-            (_LOGS / "last-report.json").write_text(body, encoding="utf-8")  # so the player can see what left
-            req = urllib.request.Request(_API, body.encode(), {
-                "Content-Type": "application/json", "User-Agent": "umaps-server"})
-            urllib.request.urlopen(req, timeout=20).close()
-            log.info("error report sent: %s (what it said: logs/last-report.json)", title)
-        except OSError as e:
-            log.info("error report not sent: %s", e)
+        report = {"title": title, "body": scrub(trace), "version": version(),
+                  "server_log": scrub(tail), "player_log": scrub(player_log)}
+        with _lock:
+            try:
+                _save_unsent([*unsent(), report][-_UNSENT:])
+                if send:  # with whatever was kept while it was off or the site couldn't be reached
+                    send_unsent()
+            except OSError as e:
+                log.info("error report kept, not sent: %s", e)
     threading.Thread(target=run, daemon=True).start()
+
+
+def _post(report: dict) -> None:
+    body = json.dumps(report, indent=1)
+    (_LOGS / "last-report.json").write_text(body, encoding="utf-8")  # so the player can see what left
+    req = urllib.request.Request(_API, body.encode(), {
+        "Content-Type": "application/json", "User-Agent": "umaps-server"})
+    from .archipelago.client import _tls_context  # some Windows machines lack the root certificate
+    urllib.request.urlopen(req, timeout=20, context=_tls_context()).close()
+    log.info("error report sent: %s (what it said: logs/last-report.json)", report["title"])
+
+
+def unsent() -> list:
+    try:
+        return json.loads((_LOGS / "unsent-reports.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _save_unsent(reports: list) -> None:
+    # ponytail: no lock between the server and the panel's worker (another process); at worst a report goes twice, the site counts it as one
+    (_LOGS / "unsent-reports.json").write_text(json.dumps(reports), encoding="utf-8")
+
+
+def send_unsent() -> int:
+    """Post what was kept. OSError when the site can't be reached (the rest stays)."""
+    n = 0
+    while reports := unsent():
+        _post(reports[0])
+        _save_unsent(reports[1:])
+        n += 1
+    return n
 
 
 def check_freeze() -> None:

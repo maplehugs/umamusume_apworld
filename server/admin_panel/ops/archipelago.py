@@ -63,8 +63,9 @@ def get(viewer, args):
     vid = archipelago.target_viewer()
     # No account until the game logs in once: the panel asks for that first.
     out["account"] = bool(vid)
-    out["problems"] = problems.recent()
     out["auto_report"] = cfg.get("auto_report") is True
+    out["update_check"] = cfg.get("update_check") is not False
+    out["version"] = problems.version()
     out["game_address"] = "https://127.0.0.1:" + ("8444" if os.environ.get("UMA_REGION") == "jp" else "8443")
     full_state = state_store.get_state(vid) if vid else None
     if not full_state or archipelago.AP_KEY not in full_state:
@@ -111,10 +112,34 @@ def set_(viewer, args):
 
 @op("archipelago.auto_report")
 def auto_report(viewer, args):
+    """Turning it on also sends what was kept while it was off: the freeze that made them turn it on."""
+    on = args.get("on") is True
     data = _read()
-    data["auto_report"] = args.get("on") is True
+    data["auto_report"] = on
+    _write(data)
+    if on:
+        try:
+            problems.send_unsent()
+        except OSError as e:
+            raise OpError(f"It's on, but uma.5maple.com can't be reached now ({e}). The log is kept and goes with the next one.")
+    return get(viewer, {})
+
+
+@op("archipelago.update_check")
+def update_check(viewer, args):
+    data = _read()
+    data["update_check"] = args.get("on") is True
     _write(data)
     return get(viewer, {})
+
+
+@op("archipelago.notices")
+def notices(viewer, args):
+    """What the panel's cards show over any window: problems on this run, and this release's version."""
+    cfg = _read()
+    return {"problems": problems.recent(), "unsent": len(problems.unsent()),
+            "auto_report": cfg.get("auto_report") is True, "update_check": cfg.get("update_check") is not False,
+            "version": problems.version(), "can_update": bool(os.environ.get("UMAPS_CAN_UPDATE"))}
 
 
 @op("archipelago.say")

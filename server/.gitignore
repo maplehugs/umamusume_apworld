@@ -102,3 +102,6 @@ server/data/jp/custom_support/packs/
 # Extracted from the user's own install by tools/extract_race_assets.py
 server/data/race_param_define.json
 server/data/race_param_define_global.json
+
+# server/updater.py: downloads and the previous version's files
+.update/

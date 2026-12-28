@@ -14,7 +14,9 @@ Each run, idempotently:
   4. finds the game install, points MASTER_MDB_PATH at its master.mdb and
      extracts the race course data from its assets (tools/extract_race_assets.py)
      (installing plugin/hachimi_redirect.dll is left to the user; see README),
-  5. starts the server, plus the admin panel (opened in your browser) unless
+  5. offers the newest release when this is an older package (updater.py), and
+     installs it when the panel asks for it,
+  6. starts the server, plus the admin panel (opened in your browser) unless
      --no-admin or --reload is given.
 
 Only the standard library is used before the venv exists.
@@ -35,6 +37,8 @@ import tempfile
 import time
 import urllib.request
 from pathlib import Path
+
+import updater
 
 SERVER = Path(__file__).resolve().parent
 ROOT = SERVER.parent
@@ -91,6 +95,52 @@ def die(msg: str) -> "None":
 def run(cmd: list, **kw) -> None:
     say("  $ " + " ".join(str(c) for c in cmd))
     subprocess.run([str(c) for c in cmd], check=True, **kw)
+
+
+# --- 0. updates --------------------------------------------------------------
+
+def offer_update() -> bool:
+    """A newer release: install it now? True when it was installed. No internet, no question."""
+    try:
+        cfg = json.loads(updater.CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cfg = {}
+    if cfg.get("update_check") is False:
+        return False
+    try:
+        rel = updater.latest()
+    except (OSError, ValueError, KeyError):
+        return False
+    if not rel:
+        return False
+    say(f"\n== {rel['tag']} is out (you have {updater.version()}). Your save and settings stay.")
+    try:
+        answer = "y" if ASSUME_YES else input("Update now? [Y]es / [n]o / [d]on't ask again: ").strip().lower()
+    except EOFError:
+        return False
+    if answer.startswith("d"):
+        cfg["update_check"] = False
+        updater.CONFIG.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        say("  OK. To change it: the panel's Archipelago window, under Game setup.")
+    return answer in ("", "y", "yes") and install_update(rel)
+
+
+def install_update(rel: dict | None = None) -> bool:
+    try:
+        rel = rel or updater.latest(15)
+        if not rel:
+            say("  this is already the newest version")
+            return False
+        updater.install(rel, say)
+    except Exception as e:  # noqa: BLE001 - whatever went wrong, the version that was here still starts
+        say(f"  the update failed ({e}); nothing was changed, starting {updater.version()}")
+        return False
+    say(f"  updated to {rel['tag']}")
+    return True
+
+
+def rerun(**env) -> "None":
+    sys.exit(subprocess.call([sys.executable, *sys.argv], env=dict(os.environ, UMAPS_UPDATED="1", **env)))
 
 
 # --- 1. venv -----------------------------------------------------------------
@@ -477,6 +527,8 @@ def open_panel_when_ready(port: int, server: subprocess.Popen) -> None:
         with socket.socket() as s:
             if s.connect_ex(("127.0.0.1", port)) == 0:
                 step(f"Admin panel: {url}  <- open this in your browser")
+                if os.environ.get("UMAPS_NO_BROWSER"):  # updated from the panel: that page reloads by itself
+                    return
                 if not webbrowser.open(url):
                     say("  (couldn't open a browser: open the link above yourself)")
                 return
@@ -534,10 +586,18 @@ def main() -> None:
     info = REGIONS[args.region]
 
     if not in_venv():
+        updater.REQUEST.unlink(missing_ok=True)
+        if updater.packaged() and not os.environ.get("UMAPS_UPDATED") and offer_update():
+            rerun()
         ensure_venv(args.reset_venv)
-        env = dict(os.environ, UMAPS_LAUNCHER_STAGE2="1")
+        env = dict(os.environ, UMAPS_LAUNCHER_STAGE2="1", UMAPS_CAN_UPDATE="1" if updater.packaged() else "")
         rest = [a for a in sys.argv[1:] if a != "--reset-venv"]
-        sys.exit(subprocess.call([str(VENV_PY), __file__, *rest], env=env))
+        code = subprocess.call([str(VENV_PY), __file__, *rest], env=env)
+        if updater.REQUEST.exists():  # the panel's Update button stopped the server
+            step("Updating")
+            install_update()
+            rerun(UMAPS_NO_BROWSER="1")
+        sys.exit(code)
 
     carry_save()
     key, cert = ensure_cert(info["cert"])

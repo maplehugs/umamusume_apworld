@@ -323,7 +323,8 @@ for on in (False, True, True):  # off: only the panel says it; on: sent, the sam
     (tmp / "umapd_froze.log").write_text(FROZE)
     dispatch.handle_decoded("tool/start_session", {"viewer_id": 987654321098}, None)
     time.sleep(0.5)
-    assert not (tmp / "umapd_froze.log").exists() and len(got) == on, (on, len(got))
+    assert not (tmp / "umapd_froze.log").exists() and len(got) == 2 * on, (on, len(got))
+    assert len(problems.unsent()) == (not on)  # off: kept for the panel's card; on: the kept one goes too
 assert problems.recent()[-1]["detail"] == "NullReferenceException: Object reference not set at Gallop.RaceView.Play", problems.recent()[-1]
 sent = json.dumps(got)
 assert "'current_turn': 31" in got[0]["server_log"] and "RaceView" in got[0]["player_log"]
@@ -333,7 +334,22 @@ try:  # a crash carries its traceback
 except KeyError as ex:
     problems.record("single_mode/x", "crash", repr(ex))
 time.sleep(0.5)
-assert "KeyError" in got[1]["body"] and len(got) == 2
+assert "KeyError" in got[2]["body"] and len(got) == 3
+problems.record("single_mode/start", "locked", "not a bug")  # shown in the panel, never a report, nor the refusal it answers with
+problems.record("single_mode/start", "refused", "result_code 205")
+time.sleep(0.3)
+assert problems.recent()[-1]["kind"] == "locked" and len(got) == 3 and not problems.unsent()
+api, problems._API = problems._API, "http://127.0.0.1:9/"  # the site can't be reached: kept, and sent with the box in the panel
+problems.record("single_mode/x", "crash", "ValueError()", "RaceView")
+time.sleep(0.5)
+try:
+    problems.send_unsent()
+    raise AssertionError("no error without a site")
+except OSError:
+    assert len(problems.unsent()) == 1 and len(got) == 3
+problems._API = api
+assert problems.send_unsent() == 1 and not problems.unsent() and len(got) == 4 and "RaceView" in got[3]["player_log"]
+assert not [s for s in SECRETS if s in json.dumps(got)]
 print("archipelago self-check: ok")
 
 # the data version named to the client: ours, never one older than the client's own (naming an

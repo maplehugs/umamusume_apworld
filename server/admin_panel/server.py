@@ -6,6 +6,7 @@ JSON endpoint that forwards an operation to a region's worker.
     GET  /api/status                     worker status per region
     POST /api/<region>/<op>              {viewer?, args?} -> {result, log, history}
     POST /api/<region>/_restart          restart that region's worker
+    POST /api/<region>/_update           stop the server and let its launcher install the newest release
 
 Errors come back as {error, detail} with HTTP 400 (refusals) or 500.
 
@@ -18,7 +19,10 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
+import signal
 import sys
+import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -28,6 +32,7 @@ from . import icons
 from .workers import Pool, WorkerError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+import updater  # noqa: E402
 from app.problems import scrub  # noqa: E402
 
 STATIC = (Path(__file__).resolve().parent / "static").resolve()
@@ -132,6 +137,8 @@ class Handler(BaseHTTPRequestHandler):
             if op == "_restart":
                 self.server.pool.restart(region)
                 return self._json(200, {"result": {"restarted": region}})
+            if op == "_update":
+                return self._update()
             msg = self.server.pool.call(region, op, body.get("viewer"), body.get("args") or {})
             self._json(200, {"result": msg.get("result"), "log": msg.get("log") or "",
                              "history": msg.get("history") or []})
@@ -139,6 +146,17 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": str(ex), "detail": ex.detail})
         except Exception as ex:  # noqa: BLE001
             self._json(500, {"error": f"{type(ex).__name__}: {ex}", "detail": traceback.format_exc()})
+
+
+    def _update(self):
+        """Stop the game server (as Ctrl-C does, the save is closed first); its launcher
+        sees the request, installs the newest release and starts it again."""
+        if not os.environ.get("UMAPS_CAN_UPDATE"):
+            return self._json(400, {"error": "This server wasn't started from a release package: update it by hand."})
+        updater.REQUEST.parent.mkdir(exist_ok=True)
+        updater.REQUEST.touch()
+        self._json(200, {"result": {"updating": True}})
+        threading.Timer(0.5, signal.raise_signal, (signal.SIGINT,)).start()
 
 
 class PanelServer(ThreadingHTTPServer):

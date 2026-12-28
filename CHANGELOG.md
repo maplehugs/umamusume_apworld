@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.18.7
+Server and its panel only: the game plugins, the apworld and the seeds are the same as
+in 0.18.4. This is the last version to download by hand: unzip it next to the old folder
+and it offers to copy your save.
+- Updates: when a newer version is out, the server asks at start whether to install it
+  (yes, no, or don't ask again), and the panel shows a card with an **Update now**
+  button. It downloads the release from GitHub, checks it, replaces the server's files
+  and starts again. The save and your settings stay, and if any step fails everything is
+  put back. The panel checks for one, and turns the question on or off, under
+  Game setup. Only for the Windows and Linux packages, not for a copy of the repository.
+- Error reports: when the game freezes and restarts, or the server fails, the panel
+  shows a card over any window with a box, **Upload error logs automatically**. Ticking
+  it sends that log too, not only the next ones. The same box is now always in view
+  under Game setup. Until then nothing leaves: it waits in
+  `server/logs/unsent-reports.json`.
+- Error reports: on Windows machines missing a root certificate (the ones 0.18.3 fixed
+  for Archipelago rooms) a report could not be sent. One that can't be sent is now kept
+  and goes with the next one.
+- Error reports: starting a career in a scenario the seed has not unlocked is no
+  longer reported as an error. The panel still says why it was refused.
+
 ## 0.18.6
 Server only: the game plugins, the apworld and the seeds are the same as in 0.18.4.
 Keep your `server/data` folder.

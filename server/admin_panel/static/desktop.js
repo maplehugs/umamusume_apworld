@@ -4,6 +4,7 @@
 
 import { REGION_NAME, color, esc, gameIcon, icon, loadCatalog, loadUsers, prefs, store, ui, userName } from "./core.js";
 import { WINDOWS, drag } from "./windows.js";
+import { startNotices } from "./notices.js";
 
 const desktop = document.getElementById("desktop");
 const dockApps = document.getElementById("dock-apps");
@@ -209,3 +210,4 @@ loadCatalog(store.region).catch(() => {});
 dockRegion.hidden = dockTarget.hidden = true;
 for (const kind of prefs.get("open", null) ?? []) openWindow(kind);
 if (!open.has("archipelago")) openWindow("archipelago");
+startNotices();

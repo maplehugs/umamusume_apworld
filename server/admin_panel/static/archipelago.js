@@ -3,6 +3,7 @@
 // panel's ops (archipelago.get / .set / .say) instead of that dashboard's API.
 
 import { act, call, esc, fmt as num, icon, keepScroll } from "./core.js";
+import { checkNow } from "./notices.js";
 import { empty } from "./widgets.js";
 
 const GL = { region: "global", viewer: "" };  // the room plays Global's last-logged-in account
@@ -35,7 +36,6 @@ function apPage(settings) {
   return `
     <div id="ap-first"></div>
     <div id="ap-plugins"></div>
-    <div id="ap-problems"></div>
     <div id="ap-awaken"></div>
     ${apSec("Connection", `<div class="ap-panel ap-col" id="ap-status"><span class="faint">Press "Check connection".</span></div>`,
       `<span class="grow"></span><a class="btn sm" href="https://uma.5maple.com/report" target="_blank" rel="noopener"
@@ -45,16 +45,17 @@ function apPage(settings) {
       <button class="btn sm" type="button" data-a="check">Check connection</button>`)}
     ${apSec("Game setup", `<div class="ap-panel ap-col" id="ap-setup"><span class="faint">Checking...</span></div>`,
       `<span class="grow"></span><button class="btn sm" type="button" data-a="setup">Check files</button>`)}
+    <div class="ap-panel ap-col ap-always">
+      <label class="check"><input type="checkbox" id="ap-auto-report"> <b>Upload error logs automatically</b></label>
+      <div class="ap-small ap-hint">When the game freezes or the server fails, the log goes to the developer so it can be fixed. Your name,
+        account id, room and passwords are taken out first; <code>server/logs/last-report.json</code> shows the last one sent.</div>
+      <div class="row"><label class="check"><input type="checkbox" id="ap-update-check"> <b>Tell me when a new version is out</b></label>
+        <span class="grow"></span><span class="ap-small ap-hint">You have <b id="ap-version"></b></span>
+        <button class="btn sm" type="button" data-a="update-check">Check for updates</button></div></div>
     ${apSec("Room", `<div class="ap-panel">
       ${FIELDS.map(([k, label, help]) => `<div class="ed-row"><label style="flex:1">${esc(label)}<span class="faint" style="font-size:11px">${esc(help)}</span></label>
         <input class="wide" data-k="${k}" type="${k.endsWith("password") ? "password" : "text"}" value="${esc(settings[k] ?? "")}"></div>`).join("")}
       <div class="row"><span class="grow"></span><button class="btn primary sm" type="button" data-a="save">${icon("save")} Save</button></div></div>`)}
-    ${apSec("Error reports", `<div class="ap-panel ap-col">
-      <label class="check"><input type="checkbox" id="ap-auto-report"> Send error reports automatically</label>
-      <div class="faint ap-small">Off unless you tick it. When the game freezes or the server fails, the server sends the
-        error, the end of its log, the end of the game's log (Player.log) and the server version to the developer's inbox
-        at uma.5maple.com. Your player name, account id, room, passwords and the user name in folder paths are taken out
-        first. The last report sent stays in <code>server/logs/last-report.json</code>, so you can read it.</div></div>`)}
     ${apSec("Permanent buffs", `<div class="ap-panel" id="ap-permanent"></div>`)}
     ${apSec("Traps and boons", `
       <div class="faint ap-small ap-gap">Spent when a career gets to its final race (any placing). A career given up or lost before then hands them back for the next one; each kind applies once per career and a duplicate waits.</div>
@@ -146,8 +147,9 @@ export const archipelagoWin = {
       last = sig;
       keepScroll(body.querySelector(".pane-scroll"), () => {
         renderFirstRun(r);
-        renderProblems(r);
         $("#ap-auto-report").checked = !!r.auto_report;
+        $("#ap-update-check").checked = !!r.update_check;
+        $("#ap-version").textContent = r.version;
         renderStatus(r);
         renderApTracker(r);
         renderApEffects(r);
@@ -164,28 +166,6 @@ export const archipelagoWin = {
           <code>${esc(r.game_address)}</code>. A new install makes its account on the first start; that one account plays the
           whole seed.</div>
         <div class="faint">Waiting for the game... this box goes away once it logs in.</div></div>`;
-    }
-
-    // The server hit a crash or refused a career request: say so and point at a report.
-    // The X hides what's shown until a newer problem comes.
-    function renderProblems(r) {
-      let seen = 0;
-      try { seen = Number(localStorage.getItem("apProblemsSeen") || 0); } catch (e) { /* storage blocked */ }
-      const list = (r.problems || []).filter((p) => p.time > seen);
-      const box = $("#ap-problems");
-      box.innerHTML = !list.length ? "" : `<div class="ap-problem">
-        <div class="row"><b>The server ran into a problem</b><span class="grow"></span>
-          <button class="wbtn ap-problem-x" title="Hide">${icon("close")}</button></div>
-        ${list.map((p) => `<div class="faint ap-small">${esc(new Date(p.time * 1000).toLocaleTimeString())} ·
-          ${esc(p.endpoint)}: ${esc(p.detail)}</div>`).join("")}
-        <div>If the game froze or showed an error, please report it with the logs, so it can be fixed:</div>
-        <div class="row"><a class="btn sm primary" href="https://uma.5maple.com/report" target="_blank" rel="noopener">Report a bug</a>
-          <a class="btn sm" href="/logs.zip" download="umaps-archipelago-logs.zip">Download logs</a></div></div>`;
-      const x = box.querySelector(".ap-problem-x");
-      if (x) x.onclick = () => {
-        try { localStorage.setItem("apProblemsSeen", String(Math.max(...list.map((p) => p.time)))); } catch (e) { /* storage blocked */ }
-        box.innerHTML = "";
-      };
     }
 
     function renderStatus(r) {
@@ -361,6 +341,7 @@ export const archipelagoWin = {
       if (b.dataset.a === "setup-fix") return checkSetup(b, true);
       if (b.dataset.a === "setup-dir") return checkSetup(b, false, $("#ap-game-dir").value);
       if (b.dataset.a === "hint") return askHint(b);
+      if (b.dataset.a === "update-check") return checkNow();
       if (b.dataset.a === "save") {
         const r = await act(b, "Saving Archipelago settings", () => call("archipelago.set", { values: values() }, GL), "Archipelago settings saved");
         if (r) render(r);
@@ -371,9 +352,9 @@ export const archipelagoWin = {
     });
     body.addEventListener("change", async (e) => {
       const box = e.target;
-      if (box.id !== "ap-auto-report") return;
-      const r = await act(box, "Saving", () => call("archipelago.auto_report", { on: box.checked }, GL),
-        box.checked ? "Error reports are on" : "Error reports are off");
+      const what = { "ap-auto-report": ["archipelago.auto_report", "Error reports"], "ap-update-check": ["archipelago.update_check", "New version messages"] }[box.id];
+      if (!what) return;
+      const r = await act(box, "Saving", () => call(what[0], { on: box.checked }, GL), `${what[1]} are ${box.checked ? "on" : "off"}`);
       if (r) render(r); else box.checked = !box.checked;
     });
     // Remember which sections and tracker groups are folded.
